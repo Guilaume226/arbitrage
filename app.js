@@ -24,7 +24,7 @@ $('active').onchange=()=>{
 };
 async function load(initial=false,next=role){
  let state=await rpc('read',next?{_active:next}:{});
- if(state.version!==6)throw Error('Exécute le script 06_inscriptions.sql dans Supabase.');
+ if(state.version!==7)throw Error('Exécute le script 07_envois.sql dans Supabase.');
  $('active').replaceChildren(...state.roles.map(r=>new Option(r,r,false,r===state.role)));
  $('switcher').hidden=state.roles.length<2;
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
@@ -54,7 +54,7 @@ function dashboard(){
  if(lot.some(x=>x.requested))html(group.querySelector('summary'),'small','Paiement demandé · '+money(sum(lot.filter(x=>x.requested))));
  if(age>=cfg.delai||sum(lot)>=cfg.seuil)html(group.querySelector('summary'),'small','Seuil ou délai atteint');
  if(role!=='Trésorier'){for(let x of lot)html(group,'p',date(x.data.day)+' · '+esc(x.data.cat)+' · '+money(x.price));continue}
- let form=html(group,'form','');
+ let form=html(group,'form','<small>Les lignes cochées seront réglées en une seule fois. Décoche une ligne pour la laisser en attente.</small>');
  for(let x of lot)html(form,'label','<input type=checkbox checked>'+esc(date(x.data.day)+' · '+x.data.teams+' · '+x.data.pay+' · '+money(x.price))+(x.requested?' · demandé':''));
  const boxes=[...form.querySelectorAll('input')],chosen=()=>lot.filter((x,i)=>boxes[i].checked);
  button(form,'Tout cocher / décocher',()=>{let on=chosen().length!==lot.length;boxes.forEach(b=>b.checked=on);update()});
@@ -114,7 +114,7 @@ $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  for(let {file,path} of uploads){notice('Dépôt des documents…');let {error}=await api.storage.from('arbitrage').upload(path,file);if(error)throw error}
  await rpc('submit',{id,data,price,remember:$('keep').checked});await load();resetForm()
  },'Dossier enregistré et transmis au responsable dans son espace.')};
-function pdf(list){
+function pdf(list,raw=false){
  let doc=new jspdf.jsPDF(),p=list[0].payment,y;
  function line(t,size=11,b=false){doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(size);doc.setTextColor(b?0:25,b?101:49,b?87:74);
  for(let s of doc.splitTextToSize(String(t),174)){if(y>275){doc.addPage();y=20}doc.text(s,18,y);y+=size*.43+2}}
@@ -130,14 +130,15 @@ function pdf(list){
  line('Dossier '+x.id.slice(0,8)+' • '+x.state+' • dépôt '+stamp(x.created)+(x.reviewed?' • décision '+stamp(x.reviewed):''),9);
  line('Mode demandé : '+d.pay+(d.iban?' • IBAN '+d.iban:''),10)}
  y+=10;line('Signature arbitre                                    Visa responsable après paiement');y+=18;line('Réservé au club     /     Reçu le :                           Payé le :                         Mode :');y+=10;line('Coupon arbitre    /    Pris en compte le :                        Tampon et signature');
- doc.save('Arbitrage-'+(p?.id||list[0].id).slice(0,8)+'.pdf')
+ if(raw)return doc.output('arraybuffer');doc.save('Arbitrage-'+(p?.id||list[0].id).slice(0,8)+'.pdf')
 }
 function addRate(c,values){
  let row=$('grid').insertRow();row.dataset.cat=c;row.insertCell().textContent=c;
  for(let a of values){let input=document.createElement('input');input.type='number';input.min=0;input.max=9999;input.step='.01';input.value=a??'';row.insertCell().append(input)}}
 $('add').onclick=()=>{let c=prompt('Nom de la catégorie')?.trim();if(c&&/^[\p{L}\d .-]{1,14}$/u.test(c)&&!all('#grid tr').some(x=>x.dataset.cat===c))addRate(c,[null,null,null])};
 function admin(state){
- for(let k of ['r','t','seuil','delai'])$(k).value=cfg[k];
+ for(let k of ['r','t','tablemail','cc','seuil','delai'])$(k).value=cfg[k]??'';
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+' · '+x.statut));if(state.roles.includes('Responsable')&&x.statut!=='Accepté par Resend')button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -160,11 +161,11 @@ function admin(state){
  filterUsers();$('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({identity:'Fiche personnelle',submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||e.action)+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
 }
 $('settings').onsubmit=e=>{e.preventDefault();
- for(let k of ['r','t']){
+ for(let k of ['r','t','tablemail']){
  let items=[...new Set(v(k).toLowerCase().split(/[\s,;]+/).filter(Boolean))],test=document.createElement('input');test.type='email';
  for(let item of items){test.value=item;if(!test.validity.valid||!item.split('@').pop().includes('.')){notice('Adresse invalide : '+item,true);$(k).focus();return}}
  $(k).value=items.join('\n')}
- let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Destinataires et barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
+ let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),cc:v('cc'),tablemail:v('tablemail'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Destinataires et barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
 function filterUsers(){
  let n=0,allUsers=all('#accounts article');
  for(let a of allUsers){a.hidden=!a.dataset.query.includes(v('findUser').toLowerCase())||!!v('whichUser')&&!a.dataset.roles.split('|').includes(v('whichUser'));if(!a.hidden)n++}
@@ -204,3 +205,37 @@ $('signup').onsubmit=e=>{e.preventDefault();run(async()=>{
  })};
 if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname);
 start();
+
+function base64(bytes){
+ let s='';for(let i=0;i<bytes.length;i+=16000)s+=String.fromCharCode(...bytes.subarray(i,i+16000));return btoa(s)
+}
+async function draft(id){
+ let m=await rpc('draft',{id}),x=m.items[0],d=x.data;
+ let subject=({submit:'Fiche à valider',table:'Table de marque',validated:'Indemnité validée',request:'Demande de paiement',pay:'Règlement enregistré',approve:'Validation',reject:'Refus'})[m.action]+' • '+x.id.slice(0,8);
+ let text=subject,files=[];
+ if(d.first)text+='\n'+nameOf(x)+' • '+date(d.day)+' • '+d.cat+' • '+d.teams+' • '+d.score;
+ if(m.action==='table'){
+ text+='\n'+d.place+' • '+d.hour+' • Rapport : '+(d.incident?'oui':'non');
+ for(let path of d.files){let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;
+ files.push([path.split('/').pop().replace(/[^a-zA-Z0-9.-]/g,'_'),new Uint8Array(await data.arrayBuffer())])}
+ }
+ if(['submit','request','validated'].includes(m.action)){
+ files.push(['Indemnite.pdf',new Uint8Array(pdf(m.items,true))]);
+ if(m.action==='submit')text+='\n'+(d.note||'');
+ else{text+='\nAutres impayés : '+money(sum(m.due.filter(y=>!m.items.some(z=>z.id===y.id))))+'\nSolde à payer toutes saisons : '+money(sum(m.due));
+ for(let y of m.due)text+='\n'+date(y.day)+' • '+y.cat+' '+y.kind+' • '+money(y.price)+' • '+y.id.slice(0,8);
+ text+='\nPlusieurs lignes peuvent être réglées ensemble. Vérifie le solde avant paiement.'}
+ }
+ if(m.action==='reject')text+='\n'+x.reason;
+ if(m.action==='pay')text+='\nRèglement de '+money(sum(m.items));
+ text+='\n\n'+location.origin+location.pathname;
+ for(let a of [m.dest,m.cc].filter(Boolean))if(!/^[^\s,;@<>]+@[^\s,;@<>]+$/.test(a))throw Error('Adresse à corriger');
+ let sep='arb'+crypto.randomUUID(),lines=['X-Unsent: 1','To: '+m.dest];
+ if(m.cc&&m.cc.toLowerCase()!==m.dest.toLowerCase())lines.push('Cc: '+m.cc);
+ lines.push('Subject: =?UTF-8?B?'+base64(new TextEncoder().encode(subject))+'?=','MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="'+sep+'"','');
+ function part(type,bytes){lines.push('--'+sep,'Content-Type: '+type,'Content-Transfer-Encoding: base64','',base64(bytes).replace(/.{76}/g,'$&\r\n'))}
+ part('text/plain; charset=utf-8',new TextEncoder().encode(text));
+ for(let [name,bytes] of files)part('application/octet-stream\r\nContent-Disposition: attachment; filename="'+name+'"',bytes);
+ lines.push('--'+sep+'--','');
+ download(new Blob([lines.join('\r\n')],{type:'message/rfc822'}),'Arbitrage-'+id+'.eml')
+}

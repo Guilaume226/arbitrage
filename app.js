@@ -8,7 +8,7 @@ function notice(s='',bad=false){$('notice').hidden=!s;$('notice').textContent=s;
 function button(parent,label,fn,style='alt'){let b=document.createElement('button');b.type='button';b.className=style;b.textContent=label;b.onclick=fn;parent.append(b);return b}
 function html(parent,tag,content){let el=document.createElement(tag);el.innerHTML=content;parent.append(el);return el}
 async function run(fn,msg=''){if(busy)return;busy=true;notice('Traitement en cours…');try{await fn();notice(msg)}catch(e){console.error(e);notice(e.code==='23505'?'Un dossier existe déjà à cette heure et à ce lieu.':e.message==='Invalid login credentials'?'E-mail ou mot de passe incorrect.':e.message,true)}finally{busy=false}}
-async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p});if(error)throw error;return data}
+async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p:role?{_active:role,...p}:p});if(error)throw error;return data}
 function change(op,p,msg){return run(async()=>{await rpc(op,p);await load()},msg)}
 function show(k){page=k;for(let s of all('section'))s.hidden=s.id!==k;for(let b of all('nav button'))b.classList.toggle('on',b.dataset.tab===k);window.scrollTo(0,0)}
 function start(){
@@ -17,8 +17,18 @@ function start(){
  $('login').onsubmit=e=>{e.preventDefault();run(async()=>{let {data,error}=await api.auth.signInWithPassword({email:v('email'),password:$('password').value});if(error)throw error;user=data.user;await load(true);$('password').value=''})};
  $('out').onclick=async()=>{await api.auth.signOut({scope:'local'});location.reload()};
 }
-async function load(initial=false){
- let state=await rpc('read');({role,cfg,rows}=state);rates=cfg.rates;
+$('active').onchange=()=>{
+ const next=v('active');$('active').value=role;
+ if(page==='newfee'&&!confirm('Changer de profil et abandonner la saisie en cours ?'))return;
+ run(()=>load(true,next))
+};
+async function load(initial=false,next=role){
+ let state=await rpc('read',next?{_active:next}:{});
+ if(!state.roles)throw Error('Exécute le script 04_multi_profils.sql dans Supabase.');
+ $('active').replaceChildren(...state.roles.map(r=>new Option(r,r,false,r===state.role)));
+ $('switcher').hidden=state.roles.length<2;
+ if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
+({role,cfg,rows}=state);rates=cfg.rates;
  $('login').hidden=true;$('nav').hidden=$('out').hidden=false;$('who').textContent=role+' · '+user.email;
  $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
@@ -129,10 +139,12 @@ function admin(state){
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  for(let u of state.users){
- let l=html($('accounts'),'label',esc(u.email)+' · '+esc(u.profil));
- if(u.email===user.email)continue;let s=html(l,'select','');
- for(let r of ['Non activé','Arbitre','Responsable','Trésorier','Admin','Suspendu'])s.add(new Option(r,r,false,r===u.profil));s.options[0].disabled=true;
- button(l,'Appliquer',()=>{if(s.value!=='Non activé'&&confirm('Attribuer le rôle '+s.value+' à '+u.email+' ?'))change('role',{email:u.email,profil:s.value},'Accès mis à jour.')})}
+ let own=u.email===user.email,l=html($('accounts'),'article','<b>'+esc(u.email)+'</b><small>'+esc(u.roles.length?u.roles.join(' · '):u.profil)+'</small>');
+ for(let r of ['Admin','Responsable','Arbitre','Trésorier']){
+ let label=html(l,'label','<input type=checkbox value="'+r+'">'+r),box=label.firstChild;box.checked=u.roles.includes(r);box.disabled=own&&r==='Admin'}
+ button(l,'Enregistrer les profils',()=>{
+ let roles=[...l.querySelectorAll('input:checked')].map(b=>b.value);
+ if(confirm(u.email+' — '+(roles.join(', ')||'Suspendre le compte')+' ?'))change('role',{email:u.email,roles},'Profils enregistrés.')})}
  $('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||e.action)+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
 }
 $('settings').onsubmit=e=>{e.preventDefault();let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};

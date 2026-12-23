@@ -14,7 +14,7 @@ function show(k){page=k;for(let s of all('section'))s.hidden=s.id!==k;for(let b 
 function start(){
  if(CLUB.key.includes('VOTRE')||!CLUB.url.startsWith('https://')||!(/^(sb_publishable_|eyJ)/.test(CLUB.key))){notice('Installation • renseigne l’URL Supabase et la clé publique dans config.js.',true);$('login').hidden=true;return}
  api=supabase.createClient(CLUB.url,CLUB.key,{auth:{persistSession:false,detectSessionInUrl:false}});
- $('login').onsubmit=e=>{e.preventDefault();run(async()=>{let {data,error}=await api.auth.signInWithPassword({email:v('email'),password:$('password').value});if(error)throw error;user=data.user;await load(true);$('password').value=''})};
+ $('login').onsubmit=e=>{e.preventDefault();run(async()=>{let {data,error}=await api.auth.signInWithPassword({email:v('email'),password:$('password').value});if(error)throw error.code==='email_not_confirmed'?Error('Confirme ton e-mail avant de te connecter.'):error;user=data.user;$('password').value='';try{await load(true)}catch(err){await api.auth.signOut({scope:'local'});throw err}})};
  $('out').onclick=async()=>{await api.auth.signOut({scope:'local'});location.reload()};
 }
 $('active').onchange=()=>{
@@ -24,7 +24,7 @@ $('active').onchange=()=>{
 };
 async function load(initial=false,next=role){
  let state=await rpc('read',next?{_active:next}:{});
- if(!state.identity)throw Error('Exécute le script 05_profils.sql dans Supabase.');
+ if(state.version!==6)throw Error('Exécute le script 06_inscriptions.sql dans Supabase.');
  $('active').replaceChildren(...state.roles.map(r=>new Option(r,r,false,r===state.role)));
  $('switcher').hidden=state.roles.length<2;
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
@@ -140,15 +140,23 @@ function admin(state){
  for(let k of ['r','t','seuil','delai'])$(k).value=cfg[k];
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
- let users=state.users||[];for(let u of users){
+ let users=state.users||[],waiting=u=>u.profil==='Non activé';
+ $('pending').textContent='Demandes en attente · '+users.filter(waiting).length;
+ $('pending').onclick=()=>{$('findUser').value='';$('whichUser').value=v('whichUser')?'':'Non activé';filterUsers()};
+ for(let u of users.sort((a,b)=>Number(waiting(b))-Number(waiting(a)))){
  let own=u.email===user.email,l=html($('accounts'),'article','<b>'+esc([u.first,u.last,u.lic].filter(Boolean).join(' ')||'Identité à compléter')+'</b><br><b>'+esc(u.email)+'</b><small>'+esc(u.roles.length?u.roles.join(' · '):u.profil)+'</small>');
  l.dataset.roles=u.roles.length?u.roles.join('|'):u.profil;
  l.dataset.query=[u.first,u.last,u.email,u.lic].join(' ').toLowerCase();
+ if(waiting(u)){
+ html(l,'p',u.confirmed?'En attente de validation':'E-mail non confirmé · validation bloquée');
+ button(l,'Refuser la demande',()=>{if(confirm('Refuser la demande de '+u.email+' ?'))change('role',{email:u.email,roles:[],pending:true},'Accès refusé. Compte suspendu.')},'bad');
+ if(!u.confirmed)continue}
  for(let r of ['Admin','Responsable','Arbitre','Trésorier']){
  let label=html(l,'label','<input type=checkbox value="'+r+'">'+r),box=label.firstChild;box.checked=u.roles.includes(r);box.disabled=own&&r==='Admin'}
- button(l,'Enregistrer les profils',()=>{
+ button(l,waiting(u)?'Valider et attribuer les profils':'Enregistrer les profils',()=>{
  let roles=[...l.querySelectorAll('input:checked')].map(b=>b.value);
- if(confirm(u.email+' — '+(roles.join(', ')||'Suspendre le compte')+' ?'))change('role',{email:u.email,roles},'Profils enregistrés.')})}
+ if(waiting(u)&&!roles.length){alert('Coche au moins un profil.');return}
+ if(confirm(u.email+' — '+(roles.join(', ')||'Suspendre le compte')+' ?'))change('role',{email:u.email,roles,pending:waiting(u)},'Profils enregistrés.')})}
  filterUsers();$('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({identity:'Fiche personnelle',submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||e.action)+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
 }
 $('settings').onsubmit=e=>{e.preventDefault();let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
@@ -176,4 +184,17 @@ $('personalForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(!remember)data.iban='';
  await rpc('identity',{data,remember});await load();if(role==='Arbitre')fillSheet();
 },'Fiche enregistrée sur ton compte.')};
+function registration(on){$('login').hidden=on;$('signup').hidden=!on;if(!on)$('signup').reset();notice()}
+$('join').onclick=()=>registration(true);
+$('cancelJoin').onclick=()=>registration(false);
+$('signup').onsubmit=e=>{e.preventDefault();run(async()=>{
+ if(!v('given')||!v('family'))throw Error('Indique ton nom et ton prénom.');
+ if($('pwNew').value!==$('pwAgain').value)throw Error('Les mots de passe ne correspondent pas.');
+ let email=v('mailNew');
+ const {data,error}=await api.auth.signUp({email,password:$('pwNew').value,options:{emailRedirectTo:location.origin+location.pathname,data:{first:v('given'),last:v('family'),lic:v('licence')}}});
+ if(error)throw Error(({signup_disabled:'Inscriptions désactivées. Contacte le club.',over_email_send_rate_limit:'Limite de courriels atteinte. Réessaie plus tard.',email_address_not_authorized:'Le club doit configurer le serveur SMTP pour les confirmations.'})[error.code]||error.message);
+ if(data.session)await api.auth.signOut({scope:'local'});
+ registration(false);$('email').value=email
+ },'Si cette adresse est nouvelle, confirme ton e-mail via le lien reçu, puis attends la validation du club. Si tu as déjà un compte, connecte-toi.')};
+if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname);
 start();

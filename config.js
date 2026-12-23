@@ -1,0 +1,1 @@
+window.CLUB = {"url":"https://ehfbtremmtzozzszzjot.supabase.co","key":"sb_publishable_ptA0m0zPLsjQAn8O5fWYLw_crLIxBas"};

@@ -1,0 +1,139 @@
+'use strict';
+const $=id=>document.getElementById(id),v=id=>$(id).value.trim(),all=s=>[...document.querySelectorAll(s)],types=['Plateau','Amical','Championnat','Tournoi'],profile=['first','last','lic','street','zip','city','pay'];
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const date=s=>s?s.slice(0,10).split('-').reverse().join('/'):'',stamp=s=>new Date(s).toLocaleString('fr-FR'),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Paris'}),money=n=>Number(n).toFixed(2).replace('.',',')+' €',sum=rows=>rows.reduce((a,x)=>a+Math.round(x.price*100),0)/100;
+let api,user,role,cfg,rates,rows=[],busy=false,page='home',last,edit=false;
+const nameOf=x=>x.data.first+' '+x.data.last,season=x=>{let [y,m]=x.data.day.split('-').map(Number);if(m<7)y--;return y+'–'+(y+1)};
+function notice(s='',bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'warn':''}
+function button(parent,label,fn,style='alt'){let b=document.createElement('button');b.type='button';b.className=style;b.textContent=label;b.onclick=fn;parent.append(b);return b}
+function html(parent,tag,content){let el=document.createElement(tag);el.innerHTML=content;parent.append(el);return el}
+async function run(fn,msg=''){if(busy)return;busy=true;notice('Traitement en cours…');try{await fn();notice(msg)}catch(e){console.error(e);notice(e.code==='23505'?'Un dossier existe déjà à cette heure et à ce lieu.':e.message==='Invalid login credentials'?'E-mail ou mot de passe incorrect.':e.message,true)}finally{busy=false}}
+async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p});if(error)throw error;return data}
+function change(op,p,msg){return run(async()=>{await rpc(op,p);await load()},msg)}
+function show(k){page=k;for(let s of all('section'))s.hidden=s.id!==k;for(let b of all('nav button'))b.classList.toggle('on',b.dataset.tab===k);window.scrollTo(0,0)}
+function start(){
+ if(CLUB.key.includes('VOTRE')||!CLUB.url.startsWith('https://')||!(/^(sb_publishable_|eyJ)/.test(CLUB.key))){notice('Installation • renseigne l’URL Supabase et la clé publique dans config.js.',true);$('login').hidden=true;return}
+ api=supabase.createClient(CLUB.url,CLUB.key,{auth:{persistSession:false,detectSessionInUrl:false}});
+ $('login').onsubmit=e=>{e.preventDefault();run(async()=>{let {data,error}=await api.auth.signInWithPassword({email:v('email'),password:$('password').value});if(error)throw error;user=data.user;await load(true);$('password').value=''})};
+ $('out').onclick=async()=>{await api.auth.signOut({scope:'local'});location.reload()};
+}
+async function load(initial=false){
+ let state=await rpc('read');({role,cfg,rows}=state);rates=cfg.rates;
+ $('login').hidden=true;$('nav').hidden=$('out').hidden=false;$('who').textContent=role+' · '+user.email;
+ $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
+ button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
+ if(role==='Arbitre')button($('nav'),'+ Saisir',()=>show('newfee'),'').dataset.tab='newfee';
+ button($('nav'),'Actualiser',()=>run(()=>load()),'');
+ if(role==='Admin')admin(state);else{
+ if(role==='Arbitre'&&initial)resetForm();
+ let selected=v('season');$('season').replaceChildren(new Option('Toutes saisons',''));for(let s of [...new Set(rows.map(season))].sort().reverse())$('season').add(new Option(s,s,false,s===selected));
+ dashboard();historyList()}
+ show(root)
+}
+function dashboard(){
+ let due=rows.filter(x=>x.state==='Validé'),wait=rows.filter(x=>x.state==='En attente'),paid=rows.filter(x=>x.state==='Payé');
+ $('balance').innerHTML='<div class=hero><div>'+(role==='Arbitre'?'Ma cagnotte':'Total à régler')+' · toutes saisons</div><strong>'+money(sum(due))+'</strong><small>'+due.length+' indemnité(s) validée(s) · '+money(sum(paid))+' versés</small>'+(role==='Trésorier'?'':'<small>'+wait.length+' dossier(s) à vérifier · '+money(sum(wait.filter(x=>x.data.kind!=='Tournoi')))+' hors tournois</small>')+'</div>';
+ if(role==='Arbitre'&&due.length){
+ let b=button($('balance').firstChild,due.some(x=>!x.requested)?'Demander le paiement':'Paiement demandé',()=>{if(confirm('Demander le règlement de toutes les indemnités validées ?'))change('request',{},'Demande enregistrée.')});b.disabled=due.every(x=>x.requested)}
+ $('groups').replaceChildren();
+ for(let uid of new Set(due.map(x=>x.owner_id))){
+ let lot=due.filter(x=>x.owner_id===uid),age=Math.floor((Date.now()-Math.min(...lot.map(x=>Date.parse(x.reviewed))))/86400000);
+ let group=html($('groups'),'details','<summary><span>'+money(sum(lot))+'</span>'+esc(nameOf(lot[0]))+'</summary><small>'+lot.length+' à régler · depuis '+age+' j</small>');
+ if(lot.some(x=>x.requested))html(group.querySelector('summary'),'small','Paiement demandé · '+money(sum(lot.filter(x=>x.requested))));
+ if(age>=cfg.delai||sum(lot)>=cfg.seuil)html(group.querySelector('summary'),'small','Seuil ou délai atteint');
+ if(role!=='Trésorier'){for(let x of lot)html(group,'p',date(x.data.day)+' · '+esc(x.data.cat)+' · '+money(x.price));continue}
+ let form=html(group,'form','');
+ for(let x of lot)html(form,'label','<input type=checkbox checked>'+esc(date(x.data.day)+' · '+x.data.teams+' · '+x.data.pay+' · '+money(x.price))+(x.requested?' · demandé':''));
+ const boxes=[...form.querySelectorAll('input')],chosen=()=>lot.filter((x,i)=>boxes[i].checked);
+ button(form,'Tout cocher / décocher',()=>{let on=chosen().length!==lot.length;boxes.forEach(b=>b.checked=on);update()});
+ html(form,'div','<label>Mode de règlement<select name=mode><option>Virement</option><option>Chèque</option><option>Espèces</option></select></label><label>Date<input type=date required name=date max="'+today()+'" value="'+today()+'"></label><label>Référence facultative<input name=ref maxlength=80></label>');
+ button(form,'PDF de la sélection',()=>{if(chosen().length)pdf(chosen())});
+ let b=html(form,'button','');function update(){b.textContent='Marquer comme payé · '+money(sum(chosen()));b.disabled=!chosen().length}form.onchange=update;update();
+ form.onsubmit=e=>{e.preventDefault();let list=chosen(),p={...Object.fromEntries(new FormData(form)),ids:list.map(x=>x.id),total:sum(list)};
+ if(confirm('Confirmer le règlement déjà effectué de '+money(p.total)+' à '+nameOf(lot[0])+' ? Cette action est définitive et ne déclenche aucun virement.'))change('pay',p,'Paiement enregistré. Le justificatif est dans l’historique.')}
+ }
+}
+function filtered(){return rows.filter(x=>(!v('filter')||x.state===v('filter'))&&(!v('season')||season(x)===v('season'))&&[nameOf(x),x.data.cat,x.data.place,x.data.teams,x.data.kind,x.data.day,x.data.lic].join(' ').toLowerCase().includes(v('search').toLowerCase()))}
+function historyList(){
+ $('entries').replaceChildren();let list=filtered();if(!list.length)html($('entries'),'p','Aucun dossier pour cette sélection.');
+ for(let x of list){
+ let d=x.data,p=x.payment,cls={'Validé':'','Payé':'paid','En attente':'wait','Refusé':'bad'}[x.state]||'';
+ let el=html($('entries'),'details','<summary><span>'+money(x.price)+'</span>'+esc(d.cat+' · '+d.kind)+'<small>'+esc(date(d.day)+' · '+nameOf(x))+'</small><small>'+esc(d.teams)+'</small><div class="tag '+cls+'">'+esc(x.state)+'</div></summary>');
+ for(let line of ['Dossier '+x.id.slice(0,8)+' · déposé le '+stamp(x.created),d.hour+' · '+d.place+' · '+d.score,'Licence '+d.lic+' · '+d.pay,d.note,d.incident?'Rapport d’incident joint':'',x.reason,x.reviewed?'Décision le '+stamp(x.reviewed):'',x.requested?'Paiement demandé le '+stamp(x.requested):'',p?'Réglé le '+date(p.date)+' · '+p.mode+' '+p.ref+' · lot '+p.id.slice(0,8):''])if(line)html(el,'p',esc(line));
+ button(el,'Feuille de frais PDF',()=>pdf([x]));
+ if(p)button(el,'Récapitulatif du paiement',()=>pdf(rows.filter(y=>y.payment?.id===p.id)));
+ for(let path of d.files||[])button(el,({match:'Feuille',roster:'Roster',report:'Rapport'})[path.split('/')[2].split('-')[0]]+' · '+path.split('-').at(-1),()=>run(async()=>{let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;download(data,path.split('/').pop())}));
+ if(role==='Responsable'&&x.state==='En attente'){
+ button(el,'Valider',()=>{if(confirm('Valider '+money(x.price)+' pour '+nameOf(x)+' ?'))change('approve',{id:x.id},'Dossier validé.')},'');
+ button(el,'Refuser avec un motif',()=>{let reason=prompt('Motif du refus');if(reason?.trim())change('reject',{id:x.id,reason},'Refus enregistré.')},'bad')}
+ if(role==='Arbitre'&&x.state==='Refusé')button(el,'Corriger et redéposer',()=>{resetForm(d);show('newfee');notice('Joins de nouveau les justificatifs. Le dossier refusé reste archivé.')});
+ }}
+for(let k of ['filter','season','search'])$(k).oninput=historyList;
+function download(blob,name){let link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
+$('csv').onclick=()=>{
+ let lines=[['Dossier','Arbitre','Licence','Date','Type','Catégorie','Lieu','Affiche','Résultat','Montant EUR','Statut','Lot','Règlement','Mode','Référence'],...filtered().map(x=>[x.id,nameOf(x),x.data.lic,date(x.data.day),x.data.kind,x.data.cat,x.data.place,x.data.teams,x.data.score,x.price.toFixed(2).replace('.',','),x.state,x.payment?.id,x.payment?.date,x.payment?.mode,x.payment?.ref])];
+ download(new Blob(['\ufeff'+lines.map(l=>l.map(a=>'"'+String(a??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(';')).join('\r\n')],{type:'text/csv'}),'Arbitrage.csv')};
+function category(){let s=$('kind'),old=s.value;s.replaceChildren();types.forEach((t,i)=>{if(i===3||rates[v('cat')][i]!=null)s.add(new Option(t,t,false,t===old))});sync()}
+function required(k,on){$(k).disabled=!on;$(k).required=on}
+const tour=()=>v('kind')==='Tournoi',amount=()=>tour()?+v('fee'):rates[v('cat')][types.indexOf(v('kind'))];
+function sync(){
+let p=v('kind')==='Plateau';$('photos').hidden=p;$('hint').hidden=!p;for(let k of ['match','roster'])required(k,!p);
+$('custom').hidden=!tour();required('fee',tour());$('total').textContent=tour()?'Paiement direct par la catégorie • 0 € à régler par le trésorier':'Indemnité • '+money(amount());
+$('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('bank').hidden=v('pay')!=='Virement';required('iban',!$('bank').hidden)}
+$('cat').onchange=category;for(let k of ['kind','pay','incident'])$(k).onchange=sync;
+const fields=['day','hour','place','teams','score','note',...profile];
+function resetForm(d){
+ $('sheet').reset();$('cat').replaceChildren();for(let c of Object.keys(rates))$('cat').add(new Option(c,c));
+ $('day').value=today();if(rows.length)for(let k of profile)$(k).value=rows[0].data[k];
+ if(d){for(let k of fields)$(k).value=d[k];$('cat').value=d.cat;$('incident').checked=d.incident;$('iban').value=d.iban||''}
+ category();if(d){$('kind').value=d.kind;sync()}
+ $('identity').open=!rows.length||!!d||v('pay')==='Virement'
+}
+$('sheet').addEventListener('invalid',e=>{if($('identity').contains(e.target))$('identity').open=true},true);
+$('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
+ let id=crypto.randomUUID(),data=Object.fromEntries([...fields,'cat','kind'].map(k=>[k,v(k)])),price=amount();
+ data.iban=$('iban').disabled?'':v('iban');data.incident=$('incident').checked;data.files=[];
+ let uploads=[];
+ for(let k of ['match','roster','report'])if(!$(k).disabled){
+ let i=0;for(let file of $(k).files){
+ let ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/heif':'heif','application/pdf':'pdf'}[file.type];
+ if(!ext||(ext==='pdf'&&k!=='report')||!file.size||file.size>12582912)throw Error('Fichier invalide. Photo JPEG, PNG, WebP, HEIC ou HEIF, rapport PDF accepté. Maximum 12 Mo.');
+ let path=user.id+'/'+id+'/'+k+'-'+(++i)+'.'+ext;uploads.push({file,path});data.files.push(path)}}
+ for(let {file,path} of uploads){notice('Dépôt des documents…');let {error}=await api.storage.from('arbitrage').upload(path,file);if(error)throw error}
+ await rpc('submit',{id,data,price});await load();resetForm()
+ },'Dossier enregistré et transmis au responsable dans son espace.')};
+function pdf(list){
+ let doc=new jspdf.jsPDF(),p=list[0].payment,y;
+ function line(t,size=11,b=false){doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(size);doc.setTextColor(b?0:25,b?101:49,b?87:74);
+ for(let s of doc.splitTextToSize(String(t),174)){if(y>275){doc.addPage();y=20}doc.text(s,18,y);y+=size*.43+2}}
+ function header(t){y=22;line("INDEMNITÉ FORFAITAIRE D’ARBITRAGE",16,true);line(t);y+=5}
+ let recipient=list[0].data;
+ header(nameOf(list[0])+'   /   Licence '+recipient.lic);line(recipient.street+' • '+recipient.zip+' '+recipient.city);
+ if(p)line('Paiement du '+date(p.date)+' • '+p.mode+' • '+p.ref+' • Lot '+p.id);
+ line((recipient.kind==='Tournoi'?'Paiement direct par la catégorie • ':'Total • ')+money(sum(list)),14,true);
+ if(recipient.kind==='Tournoi')line('À régler par le trésorier : 0 €');
+ for(let x of list){
+ let d=x.data;if(y>205){doc.addPage();header(nameOf(x)+' • Suite')}
+ y+=4;line(date(d.day)+' à '+d.hour+'   /   '+d.cat+' '+d.kind+'   /   '+money(x.price),12,true);line(d.place+' • '+d.teams+' • '+d.score);
+ line('Dossier '+x.id.slice(0,8)+' • '+x.state+' • dépôt '+stamp(x.created)+(x.reviewed?' • décision '+stamp(x.reviewed):''),9);
+ line('Mode demandé : '+d.pay+(d.iban?' • IBAN '+d.iban:''),10)}
+ y+=10;line('Signature arbitre                                    Visa responsable après paiement');y+=18;line('Réservé au club     /     Reçu le :                           Payé le :                         Mode :');y+=10;line('Coupon arbitre    /    Pris en compte le :                        Tampon et signature');
+ doc.save('Arbitrage-'+(p?.id||list[0].id).slice(0,8)+'.pdf')
+}
+function addRate(c,values){
+ let row=$('grid').insertRow();row.dataset.cat=c;row.insertCell().textContent=c;
+ for(let a of values){let input=document.createElement('input');input.type='number';input.min=0;input.max=9999;input.step='.01';input.value=a??'';row.insertCell().append(input)}}
+$('add').onclick=()=>{let c=prompt('Nom de la catégorie')?.trim();if(c&&/^[\p{L}\d .-]{1,14}$/u.test(c)&&!all('#grid tr').some(x=>x.dataset.cat===c))addRate(c,[null,null,null])};
+function admin(state){
+ for(let k of ['r','t','seuil','delai'])$(k).value=cfg[k];
+ $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
+ $('accounts').replaceChildren();
+ for(let u of state.users){
+ let l=html($('accounts'),'label',esc(u.email)+' · '+esc(u.profil));
+ if(u.email===user.email)continue;let s=html(l,'select','');
+ for(let r of ['Non activé','Arbitre','Responsable','Trésorier','Admin','Suspendu'])s.add(new Option(r,r,false,r===u.profil));s.options[0].disabled=true;
+ button(l,'Appliquer',()=>{if(s.value!=='Non activé'&&confirm('Attribuer le rôle '+s.value+' à '+u.email+' ?'))change('role',{email:u.email,profil:s.value},'Accès mis à jour.')})}
+ $('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||e.action)+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
+}
+$('settings').onsubmit=e=>{e.preventDefault();let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
+start();

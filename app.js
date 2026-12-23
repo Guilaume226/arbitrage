@@ -7,7 +7,7 @@ const nameOf=x=>x.data.first+' '+x.data.last,season=x=>{let [y,m]=x.data.day.spl
 function notice(s='',bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'warn':''}
 function button(parent,label,fn,style='alt'){let b=document.createElement('button');b.type='button';b.className=style;b.textContent=label;b.onclick=fn;parent.append(b);return b}
 function html(parent,tag,content){let el=document.createElement(tag);el.innerHTML=content;parent.append(el);return el}
-async function run(fn,msg=''){if(busy)return;busy=true;notice('Traitement en cours…');try{await fn();notice(msg)}catch(e){console.error(e);notice(e.code==='23505'?'Un dossier existe déjà à cette heure et à ce lieu.':e.message==='Invalid login credentials'?'E-mail ou mot de passe incorrect.':e.message,true)}finally{busy=false}}
+async function run(fn,msg=''){if(busy)return;busy=true;notice('Traitement en cours…');try{let result=await fn();notice(typeof result==='string'?result:msg)}catch(e){console.error(e);notice(e.code==='23505'?'Un dossier existe déjà à cette heure et à ce lieu.':e.message==='Invalid login credentials'?'E-mail ou mot de passe incorrect.':e.message,true)}finally{busy=false}}
 async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p:role?{_active:role,...p}:p});if(error)throw error;return data}
 function change(op,p,msg){return run(async()=>{await rpc(op,p);await load()},msg)}
 function show(k){page=k;for(let s of all('section'))s.hidden=s.id!==k;for(let b of all('nav button'))b.classList.toggle('on',b.dataset.tab===k);window.scrollTo(0,0)}
@@ -148,7 +148,7 @@ function admin(state){
  l.dataset.roles=u.roles.length?u.roles.join('|'):u.profil;
  l.dataset.query=[u.first,u.last,u.email,u.lic].join(' ').toLowerCase();
  if(waiting(u)){
- html(l,'p',u.confirmed?'En attente de validation':'E-mail non confirmé · validation bloquée');
+ html(l,'p',u.confirmed?'Vérifie l’identité du demandeur auprès du club avant de valider.':'Ancienne demande non confirmée. Utiliser le lien reçu ou contacter le club. Validation bloquée.');
  button(l,'Refuser la demande',()=>{if(confirm('Refuser la demande de '+u.email+' ?'))change('role',{email:u.email,roles:[],pending:true},'Accès refusé. Compte suspendu.')},'bad');
  if(!u.confirmed)continue}
  for(let r of ['Admin','Responsable','Arbitre','Trésorier']){
@@ -192,9 +192,10 @@ $('signup').onsubmit=e=>{e.preventDefault();run(async()=>{
  if($('pwNew').value!==$('pwAgain').value)throw Error('Les mots de passe ne correspondent pas.');
  let email=v('mailNew');
  const {data,error}=await api.auth.signUp({email,password:$('pwNew').value,options:{emailRedirectTo:location.origin+location.pathname,data:{first:v('given'),last:v('family'),lic:v('licence')}}});
- if(error)throw Error(({signup_disabled:'Inscriptions désactivées. Contacte le club.',over_email_send_rate_limit:'Limite de courriels atteinte. Réessaie plus tard.',email_address_not_authorized:'Le club doit configurer le serveur SMTP pour les confirmations.'})[error.code]||error.message);
+ if(error)throw Error(({user_already_exists:'Compte déjà enregistré. Utilise la connexion.',signup_disabled:'Inscriptions désactivées. Contacte le club.',over_email_send_rate_limit:'Limite de courriels atteinte. Réessaie plus tard.',email_address_not_authorized:'Le club doit configurer le serveur SMTP pour les confirmations.'})[error.code]||error.message);
  if(data.session)await api.auth.signOut({scope:'local'});
  registration(false);$('email').value=email
- },'Si cette adresse est nouvelle, confirme ton e-mail via le lien reçu, puis attends la validation du club. Si tu as déjà un compte, connecte-toi.')};
+ return data.session?'Demande enregistrée. Le club doit valider ton inscription. Aucun e-mail de confirmation à attendre. Reconnecte-toi après validation.':'Si cette adresse est nouvelle, vérifie tes e-mails puis attends la validation du club.';
+ })};
 if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname);
 start();

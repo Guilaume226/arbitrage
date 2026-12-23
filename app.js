@@ -159,7 +159,12 @@ function admin(state){
  if(confirm(u.email+' — '+(roles.join(', ')||'Suspendre le compte')+' ?'))change('role',{email:u.email,roles,pending:waiting(u)},'Profils enregistrés.')})}
  filterUsers();$('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({identity:'Fiche personnelle',submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||e.action)+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
 }
-$('settings').onsubmit=e=>{e.preventDefault();let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
+$('settings').onsubmit=e=>{e.preventDefault();
+ for(let k of ['r','t']){
+ let items=[...new Set(v(k).toLowerCase().split(/[\s,;]+/).filter(Boolean))],test=document.createElement('input');test.type='email';
+ for(let item of items){test.value=item;if(!test.validity.valid||!item.split('@').pop().includes('.')){notice('Adresse invalide : '+item,true);$(k).focus();return}}
+ $(k).value=items.join('\n')}
+ let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Destinataires et barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
 function filterUsers(){
  let n=0,allUsers=all('#accounts article');
  for(let a of allUsers){a.hidden=!a.dataset.query.includes(v('findUser').toLowerCase())||!!v('whichUser')&&!a.dataset.roles.split('|').includes(v('whichUser'));if(!a.hidden)n++}

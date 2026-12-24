@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Arbitrage CHAR",
+  "short_name": "Arbitrage",
+  "description": "Feuilles de frais et suivi des arbitrages du CHAR",
+  "lang": "fr-FR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eff3f7",
+  "theme_color": "#10263f",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

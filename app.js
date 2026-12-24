@@ -13,11 +13,111 @@ async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p:rol
  if(error)throw error;return data}
 function change(op,p,msg){return run(async()=>{await rpc(op,p);await load()},msg)}
 function show(k){page=k;for(let s of all('section'))s.hidden=s.id!==k;for(let b of all('nav button'))b.classList.toggle('on',b.dataset.tab===k);window.scrollTo(0,0)}
-function start(){
+const authStorageKey='char-arbitrage-v13-auth',rememberFlag='char-arbitrage-v13-remember';
+const memory=new Map();
+const localRead=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const localWrite=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
+const localRemove=k=>{try{localStorage.removeItem(k)}catch{}};
+let rememberDevice=localRead(rememberFlag)==='1',recovering=false;
+function clearRemembered(){rememberDevice=false;localRemove(rememberFlag);localRemove(authStorageKey);localRemove(authStorageKey+'-user');localRemove(authStorageKey+'-code-verifier');memory.clear()}
+const authStorage={
+ getItem:k=>rememberDevice?localRead(k):memory.get(k)??null,
+ setItem:(k,value)=>{if(rememberDevice){if(!localWrite(k,value)){clearRemembered();memory.set(k,value)}}else{memory.set(k,value);localRemove(k)}},
+ removeItem:k=>{memory.delete(k);localRemove(k)}
+};
+const authUrl=()=>location.origin+location.pathname;
+function loginPanel(panel='login'){
+ for(const id of ['login','signup','forgotForm','recoveryForm'])$(id).hidden=id!==panel;
+}
+function passwordValue(a,b){
+ const password=$(a).value;
+ if(password.length<12)throw Error('Choisis au moins 12 caractères.');
+ if(password!==$(b).value)throw Error('Les mots de passe ne correspondent pas.');
+ return password
+}
+async function logout(scope='local',changed=false){
+ try{await api.auth.signOut({scope})}catch{}
+ clearRemembered();
+ location.replace(authUrl()+(changed?'?password=changed':''));
+}
+function authMessage(error){
+ if(['over_email_send_rate_limit','over_request_rate_limit'].includes(error?.code))return 'Trop de demandes. Patiente avant de recommencer.';
+ if(error?.code==='email_address_not_authorized'||error?.code==='unexpected_failure')return 'Envoi indisponible. Contacte l’administrateur du club.';
+ if(error?.code==='same_password')return 'Choisis un mot de passe différent.';
+ if(error?.code==='weak_password')return 'Le mot de passe ne respecte pas les critères de sécurité.';
+ return 'Opération non aboutie. Vérifie les informations ou contacte le club.'
+}
+async function start(){
  if(CLUB.key.includes('VOTRE')||!CLUB.url.startsWith('https://')||!(/^(sb_publishable_|eyJ)/.test(CLUB.key))){notice('Installation • renseigne l’URL Supabase et la clé publique dans config.js.',true);$('login').hidden=true;return}
- api=supabase.createClient(CLUB.url,CLUB.key,{auth:{persistSession:false,detectSessionInUrl:false}});
- $('login').onsubmit=e=>{e.preventDefault();run(async()=>{let {data,error}=await api.auth.signInWithPassword({email:v('email'),password:$('password').value});if(error)throw error.code==='email_not_confirmed'?Error('Confirme ton e-mail avant de te connecter.'):error;user=data.user;$('password').value='';try{await load(true)}catch(err){await api.auth.signOut({scope:'local'});throw err}})};
- $('out').onclick=async()=>{await api.auth.signOut({scope:'local'});location.reload()};
+ const hash=new URLSearchParams(location.hash.slice(1)),query=new URLSearchParams(location.search);
+ const incomingAuth=hash.has('access_token')||hash.has('refresh_token')||hash.has('error')||hash.has('error_code')||query.has('error')||query.has('error_code');
+ const changed=query.get('password')==='changed';
+ if(incomingAuth){clearRemembered();history.replaceState(null,'',location.pathname)}
+ else if(changed)history.replaceState(null,'',location.pathname);
+ $('rememberLogin').checked=rememberDevice;
+ api=supabase.createClient(CLUB.url,CLUB.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,flowType:'implicit',storageKey:authStorageKey,storage:authStorage}});
+ $('login').onsubmit=e=>{e.preventDefault();run(async()=>{
+ if(recovering)throw Error('Termine ou annule la réinitialisation.');
+ clearRemembered();
+ rememberDevice=$('rememberLogin').checked&&localWrite(rememberFlag,'1');
+ let {data,error}=await api.auth.signInWithPassword({email:v('email'),password:$('password').value});
+ if(error){clearRemembered();throw error.code==='email_not_confirmed'?Error('Confirme ton e-mail avant de te connecter.'):error}
+ user=data.user;$('password').value='';
+ try{await load(true)}catch(err){await api.auth.signOut({scope:'local'});clearRemembered();throw err}
+ })};
+ $('out').onclick=()=>logout();
+ $('forgot').onclick=()=>{loginPanel('forgotForm');$('forgotEmail').value=v('email');notice();$('forgotEmail').focus()};
+ $('forgotBack').onclick=()=>{loginPanel();$('forgotForm').reset();notice()};
+ $('forgotForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const email=v('forgotEmail');
+ const {error}=await api.auth.resetPasswordForEmail(email,{redirectTo:authUrl()});
+ if(error)throw Error(authMessage(error));
+ loginPanel();$('email').value=email;$('forgotForm').reset();
+ return 'Si cette adresse est associée à un compte, consulte ta boîte e-mail et tes indésirables. Le lien reçu permet de définir un nouveau mot de passe.'
+ })};
+ $('recoveryCancel').onclick=()=>logout();
+ $('recoveryForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+ if(!recovering)throw Error('Lien expiré. Demande un nouveau lien.');
+ const password=passwordValue('recoveryPassword','recoveryAgain');
+ const {error}=await api.auth.updateUser({password});
+ if(error)throw Error(authMessage(error));
+ recovering=false;$('recoveryForm').reset();await logout('global',true)
+ })};
+ $('changePasswordForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+ if(simulation||!user?.email)throw Error('Action non disponible.');
+ const password=passwordValue('changePassword','changeAgain'),current=$('currentPassword').value;
+ const {data,error}=await api.auth.signInWithPassword({email:user.email,password:current});
+ if(error||data.user?.id!==user.id)throw Error('Mot de passe actuel incorrect, ou reconnexion impossible.');
+ const result=await api.auth.updateUser({password});
+ if(result.error)throw Error(authMessage(result.error));
+ $('changePasswordForm').reset();await logout('global',true)
+ })};
+ if(incomingAuth){
+  if(hash.get('type')==='recovery'&&hash.get('access_token')&&hash.get('refresh_token')){
+   loginPanel('recoveryForm');$('recoveryForm').querySelectorAll('input,button').forEach(el=>el.disabled=true);
+   notice('Vérification du lien…');
+   try{
+    const {data,error}=await api.auth.setSession({access_token:hash.get('access_token'),refresh_token:hash.get('refresh_token')});
+    if(error||!data?.session)throw Error('Lien invalide');
+    recovering=true;notice();$('recoveryPassword').focus();
+   }catch{
+    try{await api.auth.signOut({scope:'local'})}catch{}
+    clearRemembered();loginPanel();notice('Lien invalide ou expiré. Demande un nouveau lien avec Mot de passe oublié.',true)
+   }finally{$('recoveryForm').querySelectorAll('input,button').forEach(el=>el.disabled=false)}
+  }else if(hash.has('error')||hash.has('error_code')||query.has('error')||query.has('error_code'))notice('Lien invalide ou expiré. Demande un nouveau lien si nécessaire.',true);
+  else notice('Tu peux maintenant te connecter. Le club doit avoir validé ton inscription.');
+  return
+ }
+ if(changed){notice('Mot de passe modifié. Connecte-toi avec ton nouveau mot de passe.');return}
+ if(rememberDevice){
+  busy=true;$('login').hidden=true;
+  try{
+   const {data,error}=await api.auth.getUser();
+   if(error||!data?.user)throw Error('Reconnecte-toi.');
+   user=data.user;await load(true);notice()
+  }catch(e){try{await api.auth.signOut({scope:'local'})}catch{}clearRemembered();loginPanel();notice(e.message||'Reconnecte-toi.',true)}
+  finally{busy=false}
+ }
 }
 $('active').onchange=()=>{
  const next=v('active');$('active').value=role;
@@ -31,7 +131,7 @@ async function load(initial=false,next=role){
  $('switcher').hidden=state.roles.length<2;
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
 ({role,cfg,rows}=state);rates=cfg.rates;
- $('login').hidden=true;$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=role+' · '+user.email;
+ $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=role+' · '+user.email;
  $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
  if(role==='Arbitre')button($('nav'),'+ Saisir',()=>show('newfee'),'').dataset.tab='newfee';
@@ -151,7 +251,7 @@ function addRate(c,values){
 $('add').onclick=()=>{let c=prompt('Nom de la catégorie')?.trim();if(c&&/^[\p{L}\d .-]{1,14}$/u.test(c)&&!all('#grid tr').some(x=>x.dataset.cat===c))addRate(c,[null,null,null])};
 function admin(state){
  for(let k of ['r','t','tablemail','cc','seuil','delai'])$(k).value=cfg[k]??'';
- $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+' · '+x.statut));if(state.roles.includes('Responsable')&&x.statut!=='Accepté par Resend')button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+' · '+x.statut));if(state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -203,7 +303,7 @@ $('personalForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(!remember)data.iban='';
  await rpc('identity',{data,remember});await load();if(role==='Arbitre')fillSheet();
 },'Fiche enregistrée sur ton compte.')};
-function registration(on){$('login').hidden=on;$('signup').hidden=!on;if(!on)$('signup').reset();notice()}
+function registration(on){loginPanel(on?'signup':'login');if(!on)$('signup').reset();notice()}
 $('join').onclick=()=>registration(true);
 $('cancelJoin').onclick=()=>registration(false);
 $('signup').onsubmit=e=>{e.preventDefault();run(async()=>{
@@ -216,7 +316,7 @@ $('signup').onsubmit=e=>{e.preventDefault();run(async()=>{
  registration(false);$('email').value=email
  return data.session?'Demande enregistrée. Le club doit valider ton inscription. Aucun e-mail de confirmation à attendre. Reconnecte-toi après validation.':'Si cette adresse est nouvelle, vérifie tes e-mails puis attends la validation du club.';
  })};
-if(location.hash.includes('access_token='))history.replaceState(null,'',location.pathname);
+
 const testAddress='g.roussel@char76.fr';
 let testClient,letters=[];
 const recipients={submit:'Responsable arbitrage',table:'Table de marque',validated:'Trésorier',request:'Trésorier',approve:'Arbitre',reject:'Arbitre',pay:'Arbitre'};
@@ -234,12 +334,12 @@ function queueTest(action,items,list){
  html(preview,'p',esc(msg.text)).style.whiteSpace='pre-line';
  for(const [name,bytes] of msg.files)button(preview,'Voir · '+name,()=>download(new Blob([bytes]),'TEST-'+name));
  button(preview,'Brouillon Outlook (.eml)',()=>run(()=>draft(entry.id)));
- button(preview,'Envoyer un test via Microsoft 365',()=>run(async()=>{
+ button(preview,'Envoyer un test via Outlook',()=>run(async()=>{
  if(!confirm('Envoi réel à '+testAddress+' uniquement, sans copie. Continuer ?'))return;
  if(msg.files.reduce((s,f)=>s+f[1].length,0)>2500000)throw Error('Pièces trop lourdes pour le test direct. Utilise le brouillon.');
  let result=await testClient.functions.invoke('arb-test',{body:{subject:msg.subject,text:msg.text,files:msg.files.map(([name,bytes])=>({name,content:base64(bytes)}))}});
- if(result.error||!result.data?.ok)throw Error(result.data?.message||'Envoi non confirmé. Vérifie la fonction arb-test et les autorisations Microsoft 365. Le brouillon reste disponible.');
- html(preview,'output','Test accepté par Microsoft 365 · '+new Date().toLocaleTimeString('fr-FR'));return 'Demande acceptée par Microsoft 365. Vérifie ta boîte mail.'
+ if(result.error||!result.data?.ok)throw Error(result.data?.message||'Envoi non confirmé. Vérifie la fonction arb-test et le flux Power Automate. Le brouillon reste disponible.');
+ html(preview,'output','Test accepté par Outlook · '+new Date().toLocaleTimeString('fr-FR'));return 'Demande acceptée par Outlook. Vérifie ta boîte mail.'
  }),'');
  }catch(e){notice(e.message,true)}
  }
@@ -298,10 +398,11 @@ function launchDemo(){
  run(()=>load(true,'Responsable'),'Ouvre le plateau en attente pour le valider, puis sélectionne Trésorier.')
 }
 $('demoStart').onclick=launchDemo;
-$('demoExit').onclick=()=>{if(confirm('Effacer les essais et revenir à la connexion du club ?'))location.reload()};
+$('demoExit').onclick=()=>{if(confirm('Effacer les essais et revenir à la connexion du club ?')){api=testClient;logout()}};
 $('demoReset').onclick=()=>{if(!busy&&simulation&&confirm('Recommencer avec les deux dossiers fictifs ?')){simulation=false;role='Admin';launchDemo()}};
 
-start();
+window.addEventListener('hashchange',()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.has('access_token')||h.has('refresh_token')||h.has('error')||h.has('error_code'))location.reload()});
+start().catch(()=>{clearRemembered();loginPanel();notice('Connexion indisponible. Recharge la page.',true)});
 
 function base64(bytes){
  let s='';for(let i=0;i<bytes.length;i+=16000)s+=String.fromCharCode(...bytes.subarray(i,i+16000));return btoa(s)

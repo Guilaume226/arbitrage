@@ -528,13 +528,13 @@ function queueTest(action,items,list){
  el.ontoggle=async()=>{if(!el.open||preview.childElementCount)return;
  try{
  const msg=await draft(entry.id,true);
- html(preview,'p',esc(msg.text)).style.whiteSpace='pre-line';
+ html(preview,'div',msg.markup);
  for(const [name,bytes] of msg.files)button(preview,'Voir · '+name,()=>download(new Blob([bytes]),'TEST-'+name));
  button(preview,'Brouillon Outlook (.eml)',()=>run(()=>draft(entry.id)));
  button(preview,'Envoyer un test via Outlook',()=>run(async()=>{
  if(!confirm('Envoi réel à '+testAddress+' uniquement, sans copie. Continuer ?'))return;
  if(msg.files.reduce((s,f)=>s+f[1].length,0)>2500000)throw Error('Pièces trop lourdes pour le test direct. Utilise le brouillon.');
- let result=await testClient.functions.invoke('arb-test',{body:{subject:msg.subject,text:msg.text,files:msg.files.map(([name,bytes])=>({name,content:base64(bytes)}))}});
+ let result=await testClient.functions.invoke('arb-test',{body:{subject:msg.subject,text:msg.text,view:msg.view,files:msg.files.map(([name,bytes])=>({name,content:base64(bytes)}))}});
  if(result.error||!result.data?.ok)throw Error(result.data?.message||'Envoi non confirmé. Vérifie la fonction arb-test et le flux Power Automate. Le brouillon reste disponible.');
  html(preview,'output','Test accepté par Outlook · '+new Date().toLocaleTimeString('fr-FR'));return 'Demande acceptée par Outlook. Vérifie ta boîte mail.'
  }),'');
@@ -608,54 +608,84 @@ start().catch(()=>{clearRemembered();loginPanel();notice('Connexion indisponible
 function base64(bytes){
  let s='';for(let i=0;i<bytes.length;i+=16000)s+=String.fromCharCode(...bytes.subarray(i,i+16000));return btoa(s)
 }
-function tableMail(d,paths){
- const day=new Date(d.day+'T12:00:00Z').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
- const docs=[['match','la feuille de match'],['roster','le roster'],['report','le rapport d’arbitrage']]
- .filter(([prefix])=>paths.some(path=>path.split('/').pop()?.toLowerCase().startsWith(prefix+'-'))).map(pair=>pair[1]);
- const list=docs.length>1?docs.slice(0,-1).join(', ')+' et '+docs[docs.length-1]:docs[0];
- const note=list?'Vous trouverez en pièces jointes '+list+'.':'Aucun document joint à ce message.';
- const title=('Table de marque • '+d.cat+' • '+d.teams+' • '+date(d.day)+' à '+d.hour).replace(/[\r\n]+/g,' ');
- const text=['Bonjour,','','Voici les documents de la rencontre du '+day+' à '+d.hour+'.','',
- d.cat+' • '+d.kind+' • '+d.teams,'Lieu : '+d.place,'Résultat : '+(d.score||'non renseigné'),'Arbitre : '+[d.first,d.last].filter(Boolean).join(' '),'',note,'','Merci pour votre aide et bonne journée !','L’équipe arbitrage du CHAR Rouen'].join('\n');
- return {title,text}
+function mailModel(m, names) {
+  const a = m.action, x = m.items[0], d = x.data, who = [d.first, d.last].filter(Boolean).join(" "), finance = ["request", "validated"].includes(a), locked = finance && m.held;
+  const euros = (n) => Number(n).toFixed(2).replace(".", ",") + " \u20AC", sum18 = (xs) => euros(xs.reduce((n, r) => n + Math.round(Number(r.price) * 100), 0) / 100);
+  const types = {
+    submit: ["Indemnit\xE9 \xE0 valider", "Une nouvelle feuille de frais attend votre validation.", "Consulter les dossiers"],
+    table: ["Table de marque", "Voici les documents de la rencontre du " + (/* @__PURE__ */ new Date(d.day + "T12:00:00Z")).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) + " \xE0 " + d.hour + ".", "Ouvrir Arbitrage"],
+    validated: ["Indemnit\xE9 valid\xE9e", "Le responsable arbitrage a valid\xE9 cette indemnit\xE9.", "Acc\xE9der \xE0 la tr\xE9sorerie"],
+    request: ["Demande de paiement", "Une demande de r\xE8glement a \xE9t\xE9 enregistr\xE9e.", "Acc\xE9der \xE0 la tr\xE9sorerie"],
+    approve: ["Dossier valid\xE9", "Votre feuille de frais a \xE9t\xE9 valid\xE9e par le responsable arbitrage.", "Consulter ma cagnotte"],
+    reject: ["Dossier refus\xE9", "Votre dossier n\xE9cessite une correction. Vous pouvez le modifier et le red\xE9poser depuis le suivi.", "Consulter mon dossier"],
+    pay: ["R\xE8glement enregistr\xE9", "Le tr\xE9sorier a enregistr\xE9 le r\xE8glement des indemnit\xE9s ci-dessous.", "Consulter mes paiements"]
+  };
+  const [title, intro, button] = types[a], rows = [], notes = [];
+  const add = (k, v) => {
+    if (v != null && v !== "") rows.push([k, String(v)]);
+  };
+  const fixture = [d.cat, d.teams, date(d.day) + " \xE0 " + d.hour].join(" \u2022 ");
+  if (who) add("Arbitre", who);
+  if (a !== "table") add("Licence", d.lic);
+  if (m.items.length === 1) {
+    add("Date et heure", date(d.day) + " \xE0 " + d.hour);
+    add("Rencontre", d.teams);
+    add("Cat\xE9gorie", [d.cat, d.kind].filter(Boolean).join(" \u2022 "));
+    add("Lieu", d.place);
+    add("R\xE9sultat", d.score || "Non renseign\xE9");
+  } else for (const r of m.items) add(date(r.data.day) + " \u2022 " + r.data.cat, [r.data.teams, euros(r.price)].filter(Boolean).join(" \u2022 "));
+  if (a === "table") {
+    const docs = [["match", "la feuille de match"], ["roster", "le roster"], ["report", "le rapport d\u2019arbitrage"]].filter(([key]) => names.some((n) => n.startsWith(key + "-"))).map((t) => t[1]);
+    if (docs.length) notes.push("Vous trouverez en pi\xE8ces jointes " + (docs.length === 1 ? docs[0] : docs.slice(0, -1).join(", ") + " et " + docs[docs.length - 1]) + ".");
+  } else {
+    add("R\xE9f\xE9rence", m.items.map((r) => r.id.slice(0, 8)).join(", "));
+    if (a === "submit") add("Commentaire", d.note);
+    if (a === "reject") add("Motif du refus", x.reason || "Contactez le responsable arbitrage.");
+    if (a === "submit" || finance) notes.push("Vous trouverez la feuille de frais au format PDF en pi\xE8ce jointe.");
+    if (finance) {
+      const previous = m.due.filter((r) => !m.items.some((z) => r.id === z.id));
+      add("Mode demand\xE9", [...new Set(m.items.map((r) => r.data.pay).filter(Boolean))].join(", "));
+      add(a === "validated" ? "Indemnit\xE9 valid\xE9e" : "Montant demand\xE9", sum18(m.items));
+      add("Autres impay\xE9s", sum18(previous));
+      for (const r of m.items) {
+        if (r.charge_category) notes.push("Dossier " + r.id.slice(0, 8) + " \u2022 " + euros(r.price) + " \xE0 d\xE9duire du budget " + r.data.cat + ". Le club reste redevable du montant int\xE9gral envers l\u2019arbitre.");
+        if (r.treasury_note) add("Message \u2022 " + r.id.slice(0, 8), r.treasury_note);
+      }
+      for (const r of m.due) add(date(r.day) + " \u2022 " + r.id.slice(0, 8), r.cat + " " + r.kind + " \u2022 " + euros(r.price));
+      if (!locked) notes.push("V\xE9rifiez le solde dans l\u2019application avant paiement. Plusieurs lignes peuvent \xEAtre r\xE9gl\xE9es ensemble.");
+    }
+  }
+  const warning = locked ? "Paiement suspendu \xE0 la demande de l\u2019arbitre. Aucun r\xE8glement \xE0 effectuer." : a === "approve" && m.held ? "Votre cagnotte reste bloqu\xE9e jusqu\u2019\xE0 votre demande de paiement." : "";
+  const amount = a === "table" ? "" : finance ? sum18(m.due) : sum18(m.items);
+  const label = finance ? locked ? "Solde conserv\xE9 \u2022 toutes saisons" : "Reste \xE0 payer \u2022 toutes saisons" : a === "pay" ? "R\xE8glement enregistr\xE9" : a === "reject" ? "Montant d\xE9pos\xE9" : "Indemnit\xE9";
+  const subject = ((locked ? "[PAIEMENT BLOQU\xC9] " : "") + title + " \u2022 " + (["table", "submit"].includes(a) ? fixture : [who || date(d.day), sum18(m.items)].join(" \u2022 "))).replace(/[\r\n]/g, " ");
+  return { subject, title, intro, button, rows, notes, warning, label, amount };
 }
+function renderMail(v, url, test) {
+  const e = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\r?\n/g, "<br>");
+  const banner = (t) => '<div style="background:#fff0d6;color:#874000;padding:13px;font-weight:bold">' + e(t) + "</div>";
+  return '<div style="background:#edf3f6;padding:12px 4px;font:15px/1.5 Arial,sans-serif;color:#10263f"><table role="presentation" width="100%" align="center" cellspacing="0" cellpadding="0" style="max-width:580px;background:white;margin:auto;border-collapse:collapse"><tr><td bgcolor="#10263f" style="padding:21px;color:white;border-top:5px solid #009780"><b style="color:#67e2cd;letter-spacing:2px">CHAR &nbsp; / &nbsp; ARBITRAGE</b><div style="font-size:23px;font-weight:bold;margin-top:8px">' + e(v.title) + '</div></td></tr><tr><td style="padding:18px;overflow-wrap:anywhere">' + (test ? banner("TEST ADMIN UNIQUEMENT \u2022 Ne pas traiter") : "") + (v.warning ? banner(v.warning) : "") + "<p>Bonjour,</p><p>" + e(v.intro) + '</p><table width="100%" cellpadding="9" cellspacing="0" style="font-size:14px;color:#10263f;table-layout:fixed">' + v.rows.map(([k, t], i) => '<tr bgcolor="' + (i % 2 ? "#ffffff" : "#f0f5f8") + '"><th width="41%" align="left">' + e(k) + "</th><td>" + e(t) + "</td></tr>").join("") + "</table>" + (v.amount ? '<div style="padding:14px;background:#e1f6f1;color:#005947">' + e(v.label) + '<br><b style="font-size:24px">' + e(v.amount) + "</b></div>" : "") + v.notes.map((s) => "<p>" + e(s) + "</p>").join("") + (/^https:\/\//i.test(url) ? '<table role="presentation" cellpadding="13" cellspacing="0"><tr><td bgcolor="#006b5b"><a style="color:white;text-decoration:none;font-weight:bold" href="' + e(url) + '">' + e(v.button) + " \u2192</a></td></tr></table>" : "") + "<p>Merci et bonne journ\xE9e !<br><b>L\u2019\xE9quipe arbitrage du CHAR Rouen</b></p></td></tr></table></div>";
+}
+
 async function draft(id,preview=false){
  let m=await rpc('draft',{id}),x=m.items[0],d=x.data;
- let subject=({submit:'Fiche à valider',table:'Table de marque',validated:'Indemnité validée',request:'Demande de paiement',pay:'Règlement enregistré',approve:'Validation',reject:'Refus'})[m.action]+' • '+x.id.slice(0,8);
- if(m.held&&['validated','request'].includes(m.action))subject='[PAIEMENT BLOQUÉ] '+subject;
- if(simulation)subject='[TEST] '+subject;
- let text=subject,files=[];
- if(d.first)text+='\n'+nameOf(x)+' • '+date(d.day)+' • '+d.cat+' • '+d.teams;
- for(const row of m.items)if(row.data.score)text+='\nRésultat'+(m.items.length>1?' du '+date(row.data.day):'')+' : '+row.data.score;;
+ let files=[];
  if(m.action==='table'){
- const mail=tableMail(d,d.files);subject=(simulation?'[TEST] ':'')+mail.title;text=mail.text;
  for(let path of d.files){let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;
  files.push([path.split('/').pop().replace(/[^a-zA-Z0-9.-]/g,'_'),new Uint8Array(await data.arrayBuffer())])}
  }
- if(['request','validated'].includes(m.action)){
- for(const item of m.items){
- text+='\n\nDossier '+item.id.slice(0,8)+' • '+(item.payer==='Catégorie'?'Catégorie — aucun règlement par le club':'Club');
- if(item.charge_category)text+='\nÀ déduire du budget '+item.data.cat+' : '+Number(item.price).toFixed(2).replace('.',',')+' €. Le club doit verser la totalité à l’arbitre.';
- if(item.treasury_note)text+='\nMessage du responsable : '+item.treasury_note;
- }}
  if(['submit','request','validated'].includes(m.action)){
  files.push(['Indemnite.pdf',new Uint8Array(pdf(m.items.map(x=>['validated','request'].includes(m.action)?{...x,data:{...x.data,note:''}}:x),true))]);
- if(m.action==='submit')text+='\n'+(d.note||'');
- else{text+='\nAutres impayés : '+money(sum(m.due.filter(y=>!m.items.some(z=>z.id===y.id))))+'\nSolde à payer toutes saisons : '+money(sum(m.due));
- for(let y of m.due)text+='\n'+date(y.day)+' • '+y.cat+' '+y.kind+' • '+money(y.price)+' • '+y.id.slice(0,8);
- text+='\nPlusieurs lignes peuvent être réglées ensemble. Vérifie le solde avant paiement.'}
  }
- if(m.action==='reject')text+='\n'+x.reason;
- if(m.action==='pay')text+='\nRèglement de '+money(sum(m.items));
- if(m.held&&['validated','request'].includes(m.action))text+='\nCagnotte bloquée. Ne pas effectuer de règlement.';
- text+='\n\n'+location.origin+location.pathname;
- if(simulation){m.dest=testAddress;m.cc=null;text='SIMULATION — '+recipients[m.action]+' — ne pas traiter.\n'+text;if(preview)return {subject,text,files}}
+ const view=mailModel(m,files.map(([name])=>name)),markup=renderMail(view,location.origin+location.pathname,simulation);
+ const subject=(simulation?'[TEST] ':'')+view.subject,text=[view.title,view.warning,view.intro,...view.rows.map(r=>r.join(' • ')),view.amount,...view.notes].join('\n');
+ if(simulation){m.dest=testAddress;m.cc=null;if(preview)return {subject,text,files,markup,view}}
  for(let a of [m.dest,m.cc].filter(Boolean))if(!/^[^\s,;@<>]+@[^\s,;@<>]+$/.test(a))throw Error('Adresse à corriger');
  let sep='arb'+crypto.randomUUID(),lines=['X-Unsent: 1','To: '+m.dest];
  if(m.cc&&m.cc.toLowerCase()!==m.dest.toLowerCase())lines.push('Cc: '+m.cc);
  lines.push('Subject: =?UTF-8?B?'+base64(new TextEncoder().encode(subject))+'?=','MIME-Version: 1.0','Content-Type: multipart/mixed; boundary="'+sep+'"','');
  function part(type,bytes){lines.push('--'+sep,'Content-Type: '+type,'Content-Transfer-Encoding: base64','',base64(bytes).replace(/.{76}/g,'$&\r\n'))}
- part('text/plain; charset=utf-8',new TextEncoder().encode(text));
+ part('text/html; charset=utf-8',new TextEncoder().encode(markup));
  for(let [name,bytes] of files)part('application/octet-stream\r\nContent-Disposition: attachment; filename="'+name+'"',bytes);
  lines.push('--'+sep+'--','');
  download(new Blob([lines.join('\r\n')],{type:'message/rfc822'}),'Arbitrage-'+id+'.eml')

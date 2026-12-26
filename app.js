@@ -197,11 +197,11 @@ async function load(initial=false,next=role){
  if(!state.v16)throw Error('Exécute 16_identite.sql dans Supabase après la migration V15.');
  if(!state.v15)throw Error('Mise à jour nécessaire : exécute 15_cagnotte_stats.sql dans Supabase.');
  held15=!!state.held;blocked15=state.blocked||[];statsData=[];$('statistics').replaceChildren();if(initial)statsFilters={};
- $('active').replaceChildren(...state.roles.map(r=>new Option(roleLabel(r),r,false,r===state.role)));
+ $('active').replaceChildren(...state.roles.map(r=>new Option(state.superAdmin&&r==='Admin'?'Super Admin':roleLabel(r),r,false,r===state.role)));
  $('switcher').hidden=state.roles.length<2;
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
 ({role,cfg,rows}=state);rates=cfg.rates;
- $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
+ $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
  $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
  if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee())show('newfee')},'').dataset.tab='newfee';
@@ -475,6 +475,7 @@ function admin(state){
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
+ $('ownerAlert').hidden=state.superAdmin!==undefined;
  const countRefs=users.filter(hasRefRole).length;
  const warning=$('refsWarning');
  warning.hidden=countRefs>=2;
@@ -485,6 +486,10 @@ function admin(state){
  let own=u.email===user.email,l=html($('accounts'),'article','<b>'+esc([u.first,u.last,u.lic].filter(Boolean).join(' ')||'Identité à compléter')+'</b><br><b>'+esc(u.email)+'</b><small>'+esc(u.roles.length?u.roles.map(roleLabel).join(' · '):roleLabel(u.profil))+'</small>');
  l.dataset.roles=u.roles.length?u.roles.join('|'):u.profil;
  l.dataset.query=[u.first,u.last,u.email,u.lic].join(' ').toLowerCase();
+ if(u.protectedAdmin){
+ html(l,'p','🔒 Super Admin · Accès Admin permanent').className='tag';
+ if(!own){html(l,'small','Seul le titulaire peut modifier ses profils complémentaires.');continue}
+ }
  if(waiting(u)){
  html(l,'p',u.confirmed?'Vérifie l’identité du demandeur auprès du club avant de valider.':'Ancienne demande non confirmée. Utiliser le lien reçu ou contacter le club. Validation bloquée.');
  button(l,'Refuser la demande',()=>{if(confirm('Refuser la demande de '+u.email+' ?'))change('role',{email:u.email,roles:[],pending:true},'Accès refusé. Compte suspendu.')},'bad');

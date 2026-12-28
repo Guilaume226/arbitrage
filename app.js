@@ -47,7 +47,10 @@ $('lookup26').onsubmit=e=>{e.preventDefault();run(async()=>{
  html(box,'small','Saison '+statSeason(day)+' · '+r.refs.length+' arbitre(s) répondant au critère d’âge');
  if(!/^u[0-9]{1,2}$|^loisirs?$/i.test(cat.trim()))html(box,'p','Catégorie sans règle d’âge définie.').className='warn';
  select27(box,r.refs,{day,cat,rank});
- if(r.missing)html(box,'p',r.missing+' compte(s) arbitre sans date de naissance, exclus des résultats.').className='warn'
+ if(r.missing){
+ const el=html(box,'details','<summary>'+r.missing+' arbitre(s) sans date de naissance · voir les noms</summary>');el.className='warn';
+ for(const name of r.names||[])html(el,'p',esc(name))
+ }
 })};
 function readyForFee(){
  if(birth26&&profileSaved&&protectedFields.every(k=>String(personal[k]||'').trim()))return true;
@@ -248,10 +251,10 @@ async function openStats(){
 let fixtures23=[],selected23=today(),query23='';
 function calendar23(){
  const root=$('calendar');root.replaceChildren();
- const panel=html(root,'article','<h2>Calendrier des rencontres</h2><small>Feuilles déposées, hors refus et corbeille. Les arbitres sont regroupés par rencontre.</small><label>Rechercher dans le mois<input type="search" placeholder="Arbitre, équipe, lieu ou catégorie"></label><div class="month23"></div><div class="days23"></div><div class="list23"></div>');
+ const panel=html(root,'article','<h2>Calendrier des rencontres</h2><small>Convocations et feuilles déposées, hors refus et corbeille. Les arbitres sont regroupés par rencontre.</small><label>Rechercher dans le mois<input type="search" placeholder="Arbitre, équipe, lieu ou catégorie"></label><div class="month23"></div><div class="days23"></div><div class="list23"></div>');
  if(role==='Arbitre'){
  panel.querySelector('h2').textContent='Mes arbitrages';
- panel.querySelector('small').textContent='Uniquement tes feuilles déposées, hors refus et corbeille.';
+ panel.querySelector('small').textContent='Tes convocations et tes feuilles déposées, hors refus et corbeille.';
  panel.querySelector('input').placeholder='Équipe, lieu ou catégorie';
  }
  const input=panel.querySelector('input'),bar=panel.querySelector('.month23'),grid=panel.querySelector('.days23'),list=panel.querySelector('.list23');
@@ -290,7 +293,7 @@ function calendar23(){
  const item=html(list,'div','');item.className='game23';
  html(item,'small',esc(date(x.day)+' · '+x.hour+' · '+x.cat+' · '+x.kind));
  html(item,'b',esc(x.teams));html(item,'div',esc(x.place+(x.score?' · '+x.score:'')));
- if(role==='Arbitre')html(item,'p','<b>Ma feuille</b> · '+esc(x.status24));
+ if(role==='Arbitre')html(item,'p',x.status24==='Convoqué'?'<b>Convocation confirmée</b>':'<b>Ma feuille</b> · '+esc(x.status24));
  else html(item,'p','<b>'+ (x.refs.length>1?'Arbitres':'Arbitre')+'</b> · '+esc(x.refs.join(', ')))
  }
  }
@@ -303,6 +306,7 @@ async function load(initial=false,next=role){
  if(!state.v19&&!simulation)throw Error('Exécute 19_admin.sql dans Supabase.');
  if(!state.v16)throw Error('Exécute 16_identite.sql dans Supabase après la migration V15.');
  if(!state.v15)throw Error('Mise à jour nécessaire : exécute 15_cagnotte_stats.sql dans Supabase.');
+ if(!simulation&&!state.v28)throw Error('Exécute 28_depuis_V24.sql dans Supabase.');
  if(!simulation&&!state.v27)throw Error('Exécute 27_depuis_V24.sql dans Supabase.');
  if(!simulation&&!state.v26)throw Error('Exécute 26_arbitres.sql dans Supabase.');
  if(!simulation&&!state.v23)throw Error('Exécute 23_profils_calendrier.sql dans Supabase.');
@@ -316,6 +320,11 @@ async function load(initial=false,next=role){
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
  $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  fixtures23=role==='Arbitre'?rows.filter(x=>x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
+ away28(state);
+ for(const g of state.calls||[]){
+ const filed=fixtures23.find(x=>['day','hour','teams','place','cat','first','last'].every(k=>x[k]===g[k]));
+ if(filed)filed.called=true;else fixtures23.push(g)
+ }
  $('calendar').replaceChildren();if(initial){selected23=today();query23=''}
  if(role!=='Table')button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
  if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee())show('newfee')},'').dataset.tab='newfee';
@@ -616,7 +625,7 @@ function admin(state){
  if(!cfg[key])row.className='warn';
  }
  for(let k of ['seuil','delai'])$(k).value=cfg[k]??'';
- $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({call28:'Convocation',invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['call28','invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -631,6 +640,7 @@ function admin(state){
  let own=u.email===user.email,l=html($('accounts'),'article','<b>'+esc([u.first,u.last,u.lic].filter(Boolean).join(' ')||'Identité à compléter')+'</b><br><b>'+esc(u.email)+'</b><small>'+esc(u.roles.length?u.roles.map(roleLabel).join(' · '):roleLabel(u.profil))+'</small>');
  l.dataset.roles=u.roles.length?u.roles.join('|'):u.profil;
  l.dataset.query=[u.first,u.last,u.email,u.lic].join(' ').toLowerCase();
+ if(u.uid28&&(!u.protectedAdmin||own))edit28(l,u);
  if(u.protectedAdmin){
  html(l,'p','🔒 Super Admin · Accès Admin permanent').className='tag';
  if(!own){html(l,'small','Seul le titulaire peut modifier ses profils complémentaires.');continue}
@@ -686,11 +696,12 @@ $('personalForm').onsubmit=e=>{e.preventDefault();run(async()=>{
 function registration(on){loginPanel(on?'signup':'login');if(!on)$('signup').reset();notice()}
 $('join').onclick=()=>registration(true);
 $('cancelJoin').onclick=()=>registration(false);
+$('signupBirth').max=today();
 $('signup').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(!v('given')||!v('family'))throw Error('Indique ton nom et ton prénom.');
  if($('pwNew').value!==$('pwAgain').value)throw Error('Les mots de passe ne correspondent pas.');
  let email=v('mailNew');
- const {data,error}=await api.auth.signUp({email,password:$('pwNew').value,options:{emailRedirectTo:location.origin+location.pathname,data:{first:v('given'),last:v('family'),lic:v('licence')}}});
+ const {data,error}=await api.auth.signUp({email,password:$('pwNew').value,options:{emailRedirectTo:location.origin+location.pathname,data:{first:v('given'),last:v('family'),lic:v('licence'),dob:v('signupBirth')}}});
  if(error)throw Error(({user_already_exists:'Compte déjà enregistré. Utilise la connexion.',signup_disabled:'Inscriptions désactivées. Contacte le club.',over_email_send_rate_limit:'Limite de courriels atteinte. Réessaie plus tard.',email_address_not_authorized:'Le club doit configurer le serveur SMTP pour les confirmations.'})[error.code]||error.message);
  if(data.session)await api.auth.signOut({scope:'local'});
  registration(false);$('email').value=email
@@ -831,9 +842,20 @@ async function track27(){
  for(const x of rows){
  const key=game27(x.game);
  if(!groups.has(key))groups.set(key,html(root,'article','<b>'+esc(key)+'</b>'));
- const line=html(groups.get(key),'p',esc(x.name)+' · <b>'+ (x.answer===true?'Oui':x.answer===false?'Non':x.expired?'Sans réponse':'En attente')+'</b>');
- html(line,'small',esc(x.when?stamp(x.when):x.status))
+ const box=groups.get(key);
+ if(x.answer===true&&!x.expired&&!x.selected&&!x.away){
+ const check=html(box,'label','<input type=checkbox> Retenir '+esc(x.name)+' · Oui').firstChild;check.value=x.iid;
+ }else{
+ const line=html(box,'p',esc(x.name)+' · <b>'+ (x.answer===true?'Oui':x.answer===false?'Non':x.expired?'Sans réponse':'En attente')+'</b>');
+ html(line,'small',esc(x.selected?'Convoqué · '+(x.delivery||'En attente'):x.when?stamp(x.when):x.status));
+ if(x.away)html(line,'small','Indisponible sur cette date').className='red28'
  }
+ }
+ for(const [key,box] of groups)if(box.querySelector('input'))button(box,'Envoyer les convocations',()=>run(async()=>{
+ const checked=[...box.querySelectorAll('input:checked')];if(!checked.length)throw Error('Coche au moins un arbitre ayant répondu oui.');
+ if(!confirm('Convoquer '+checked.map(c=>c.parentNode.textContent.replace('Retenir ','').replace(' · Oui','')).join(', ')+' pour '+key+' ?'))return;
+ await rpc('select28',{ids:checked.map(c=>c.value)});await load();show('scout');await track27();return 'Convocations enregistrées et mises en file d’envoi.'
+ }),'' )
 }
 function select27(box,refs,params){
  const form=html(box,'form','');
@@ -968,4 +990,47 @@ async function draft(id,preview=false){
  for(let [name,bytes] of files)part('application/octet-stream\r\nContent-Disposition: attachment; filename="'+name+'"',bytes);
  lines.push('--'+sep+'--','');
  download(new Blob([lines.join('\r\n')],{type:'message/rfc822'}),'Arbitrage-'+id+'.eml')
+}
+function away28(state){
+ const root=$('away28');root.replaceChildren();root.hidden=role!=='Arbitre'||simulation;
+ if(root.hidden)return;
+ const periods=state.away||[],now=today(),active=periods.find(p=>p.start<=now&&now<=p.end);
+ const calls=(state.calls||[]).filter(g=>g.day>=now).sort((a,b)=>(a.day+a.hour).localeCompare(b.day+b.hour));
+ const box=html(root,'article','');
+ if(active)html(box,'p','INDISPONIBLE jusqu’au '+date(active.end)+' inclus').className='red28';
+ const label=html(box,'label','<input type=checkbox role=switch class=switch28> Indisponibilité');
+ const control=label.firstChild;control.checked=!!active;
+ const form=html(box,'form','<div class=row><label>Du<input type=date required name=start></label><label>Au inclus<input type=date required name=end></label></div><button>Enregistrer la période</button>');
+ form.hidden=true;form.elements.start.value=now;form.elements.end.value=now;
+ function remove(p){if(confirm('Supprimer cette période et redevenir disponible sur ces dates ?'))change('back28',p,'Disponibilité mise à jour.')}
+ control.onchange=()=>{if(active){control.checked=true;remove(active)}else form.hidden=!control.checked};
+ if(active)button(box,'Ajouter une période',()=>form.hidden=!form.hidden);
+ form.onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(form));
+ if(p.start>p.end||p.end<now)return notice('Vérifie les deux dates.',true);
+ if(calls.some(g=>g.day>=p.start&&g.day<=p.end)&&!confirm('Tu es déjà convoqué sur cette période. Préviens le responsable, la convocation reste en place. Continuer ?'))return;
+ change('away28',p,'Période enregistrée.')};
+ for(const p of periods)button(box,date(p.start)+' – '+date(p.end)+' · Retirer',()=>remove(p));
+ if(calls.length)html(box,'h3','Mes convocations');
+ for(const g of calls){
+ const conflict=periods.some(p=>g.day>=p.start&&g.day<=p.end);
+ button(box,game27(g),()=>{selected23=g.day;query23='';calendar23();show('calendar')});
+ if(conflict)html(box,'p','Conflit de disponibilité · préviens le responsable arbitrage.').className='red28'
+ }
+}
+function edit28(parent,u){
+ const holder=html(parent,'div','');
+ button(parent,'Modifier la fiche',()=>run(async()=>{
+ if(holder.childElementCount){holder.replaceChildren();return}
+ const before=await rpc('view28',{uid:u.uid28});
+ const form=html(holder,'form','<p>Correction à la demande du titulaire. Les dossiers déjà déposés restent inchangés.</p>');
+ for(const [k,title] of Object.entries({first:'Prénom',last:'Nom',dob:'Date de naissance',lic:'Licence',street:'Adresse',zip:'Code postal',city:'Ville'})){
+ const field=html(form,'label',title+'<input>').lastChild;field.name=k;
+ if(k==='dob'){field.type='date';field.max=today()}
+ field.value=before[k]||'';field.required=['first','last'].includes(k)
+ }
+ html(form,'label','Motif pour le journal<input name=reason required maxlength=150>');
+ html(form,'button','Enregistrer les corrections');
+ form.onsubmit=e=>{e.preventDefault();const {reason,...data}=Object.fromEntries(new FormData(form));if(confirm('Confirmer les corrections de la fiche de '+u.email+' ?'))change('edit28',{uid:u.uid28,before,data,reason},'Fiche corrigée.')}
+ holder.scrollIntoView({block:'nearest'})
+}))
 }

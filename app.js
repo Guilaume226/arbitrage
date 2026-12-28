@@ -13,10 +13,45 @@ async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p:rol
  if(error)throw error;return data}
 function change(op,p,msg){return run(async()=>{await rpc(op,p);await load()},msg)}
 const protectedFields=['first','last','lic'];
-let profileSaved=false;
+let profileSaved=false,birth26='',isRef26=false;
+function age26(b,day){return Number(statSeason(day).slice(0,4))-Number(b.slice(0,4))}
+function level26(b,day){
+ const n=[7,9,11,13,15,18,20].find(n=>age26(b,day)<n);return n?'U'+n:'Senior'
+}
+function valid26(b,day,c){
+ if(!day||!b||day<b)return false;
+ c=c.trim().toLowerCase();
+ if(/^loisirs?$/.test(c)){
+ const y=Number(b.slice(0,4))+18;
+ return day>=String(y)+(b.endsWith('-02-29')?'-02-28':b.slice(4))
+ }
+ return /^u[0-9]{1,2}$/.test(c)&&age26(b,day)>=Number(c.slice(1))
+}
+function adapt26(){
+ const day=v('day'),select=$('cat');
+ for(const opt of select.options)opt.disabled=!valid26(birth26,day,opt.value);
+ const first=[...select.options].find(o=>!o.disabled);
+ if(first&&!valid26(birth26,day,v('cat')))select.value=first.value;
+ select.disabled=!first;
+ $('rule26').textContent=!birth26?'Complète ta date de naissance dans Ma fiche.':!day?'Indique la date du match.':'Saison '+statSeason(day)+' · '+level26(birth26,day)+(first?' · Loisirs à partir de 18 ans révolus.':' · Aucune catégorie autorisée.');
+}
+$('day').onchange=()=>{adapt26();category()};
+$('birth26').onchange=()=>{$('birthInfo').textContent=v('birth26')?'Saison '+statSeason(today())+' · '+level26(v('birth26'),today()):''};
+$('lookup26').oninput=()=>$('results26').replaceChildren();
+$('lookup26').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const day=v('match26'),cat=v('target26'),rank=v('rank27'),root=$('results26');
+ root.replaceChildren();
+ const r=simulation?{missing:0,refs:valid26('1990-01-01',day,cat)?[{first:'Camille',last:'TEST',level:'Senior'}]:[]}:await rpc('eligible26',{day,cat,rank});
+ if(rank!==v('rank27')||day!==v('match26')||cat!==v('target26')||page!=='scout')return;
+ const box=html(root,'article','<h2>'+esc(cat)+' · '+date(day)+'</h2>');
+ html(box,'small','Saison '+statSeason(day)+' · '+r.refs.length+' arbitre(s) répondant au critère d’âge');
+ if(!/^u[0-9]{1,2}$|^loisirs?$/i.test(cat.trim()))html(box,'p','Catégorie sans règle d’âge définie.').className='warn';
+ select27(box,r.refs,{day,cat,rank});
+ if(r.missing)html(box,'p',r.missing+' compte(s) arbitre sans date de naissance, exclus des résultats.').className='warn'
+})};
 function readyForFee(){
- if(profileSaved&&protectedFields.every(k=>String(personal[k]||'').trim()))return true;
- show('personal');notice('Enregistre ton nom, ton prénom et ta licence dans Ma fiche avant de saisir une indemnité.',true);return false
+ if(birth26&&profileSaved&&protectedFields.every(k=>String(personal[k]||'').trim()))return true;
+ show('personal');notice('Enregistre ton nom, ton prénom, ta date de naissance et ta licence dans Ma fiche avant de saisir une indemnité.',true);return false
 }
 function show(k){page=k;for(let s of all('section'))s.hidden=s.id!==k;for(let b of all('nav button'))b.classList.toggle('on',b.dataset.tab===k);window.scrollTo(0,0)}
 const authStorageKey='char-arbitrage-v13-auth',rememberFlag='char-arbitrage-v13-remember';
@@ -56,7 +91,7 @@ function authMessage(error){
 async function start(){
  if(CLUB.key.includes('VOTRE')||!CLUB.url.startsWith('https://')||!(/^(sb_publishable_|eyJ)/.test(CLUB.key))){notice('Installation • renseigne l’URL Supabase et la clé publique dans config.js.',true);$('login').hidden=true;return}
  const hash=new URLSearchParams(location.hash.slice(1)),query=new URLSearchParams(location.search);
- const incomingAuth=hash.has('access_token')||hash.has('refresh_token')||hash.has('error')||hash.has('error_code')||query.has('error')||query.has('error_code');
+ const incomingAuth=hash.get('type')==='email_change'||query.get('type')==='email_change'||hash.has('message')||query.has('message')||hash.has('access_token')||hash.has('refresh_token')||hash.has('error')||hash.has('error_code')||query.has('error')||query.has('error_code');
  const changed=query.get('password')==='changed';
  if(incomingAuth){clearRemembered();history.replaceState(null,'',location.pathname)}
  else if(changed)history.replaceState(null,'',location.pathname);
@@ -89,6 +124,25 @@ async function start(){
  if(error)throw Error(authMessage(error));
  recovering=false;$('recoveryForm').reset();await logout('global',true)
  })};
+ $('emailForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+ if(simulation||!user?.email)throw Error('Action non disponible.');
+ const email=v('newEmail').toLowerCase(),pass=$('emailPassword').value;
+ $('emailPassword').value='';
+ const status=$('emailStatus');status.hidden=false;
+ try{
+ if(email!==v('repeatEmail').toLowerCase())throw Error('Les deux adresses ne correspondent pas.');
+ if(email===user.email.toLowerCase())throw Error('Cette adresse est déjà utilisée pour ton compte.');
+ const {data,error}=await api.auth.signInWithPassword({email:user.email,password:pass});
+ if(error||data?.user?.id!==user.id)throw Error('Mot de passe incorrect ou session expirée. Reconnecte-toi si nécessaire.');
+ const result=await api.auth.updateUser({email},{emailRedirectTo:authUrl()});
+ if(result.error)throw Error(['email_exists','user_already_exists'].includes(result.error.code)?'Adresse indisponible.':authMessage(result.error));
+ $('emailForm').reset();$('emailChange').open=false;
+ user=result.data?.user||user;
+ $('accountEmail').textContent=user.email;
+ status.textContent=user.email?.toLowerCase()===email?'Adresse modifiée. Reconnecte-toi avec ta nouvelle adresse.':'Demande envoyée. Consulte tes deux boîtes, y compris les indésirables, et confirme chaque lien reçu. Reconnecte-toi ensuite avec ta nouvelle adresse.';
+ return status.textContent
+ }catch(err){status.textContent=err.message;throw err}
+ })};
  $('changePasswordForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(simulation||!user?.email)throw Error('Action non disponible.');
  const password=passwordValue('changePassword','changeAgain'),current=$('currentPassword').value;
@@ -111,6 +165,7 @@ async function start(){
     clearRemembered();loginPanel();notice('Lien invalide ou expiré. Demande un nouveau lien avec Mot de passe oublié.',true)
    }finally{$('recoveryForm').querySelectorAll('input,button').forEach(el=>el.disabled=false)}
   }else if(hash.has('error')||hash.has('error_code')||query.has('error')||query.has('error_code'))notice('Lien invalide ou expiré. Demande un nouveau lien si nécessaire.',true);
+  else if(hash.get('type')==='email_change'||query.get('type')==='email_change'||hash.has('message')||query.has('message'))notice('Vérifie si une seconde confirmation est attendue dans ton autre boîte. Une fois le changement terminé, connecte-toi avec ta nouvelle adresse.');
   else notice('Tu peux maintenant te connecter. Le club doit avoir validé ton inscription.');
   return
  }
@@ -248,6 +303,8 @@ async function load(initial=false,next=role){
  if(!state.v19&&!simulation)throw Error('Exécute 19_admin.sql dans Supabase.');
  if(!state.v16)throw Error('Exécute 16_identite.sql dans Supabase après la migration V15.');
  if(!state.v15)throw Error('Mise à jour nécessaire : exécute 15_cagnotte_stats.sql dans Supabase.');
+ if(!simulation&&!state.v27)throw Error('Exécute 27_depuis_V24.sql dans Supabase.');
+ if(!simulation&&!state.v26)throw Error('Exécute 26_arbitres.sql dans Supabase.');
  if(!simulation&&!state.v23)throw Error('Exécute 23_profils_calendrier.sql dans Supabase.');
  if(!simulation&&!state.v22)throw Error('Exécute 22_saison.sql dans Supabase.');
  season22=state.sy?state.sy+'–'+(state.sy+1):statSeason(today());
@@ -262,6 +319,13 @@ async function load(initial=false,next=role){
  $('calendar').replaceChildren();if(initial){selected23=today();query23=''}
  if(role!=='Table')button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
  if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee())show('newfee')},'').dataset.tab='newfee';
+ birth26=simulation?'1990-01-01':state.dob||'';isRef26=state.roles.includes('Arbitre');
+ $('results26').replaceChildren();
+ $('training27').replaceChildren();$('track27').replaceChildren();
+ if(['Arbitre','Admin','Responsable'].includes(role))button($('nav'),'Formation',()=>run(courses27),'').dataset.tab='training27';
+ if(['Admin','Responsable'].includes(role))button($('nav'),'Recherche arbitres',()=>{
+ $('match26').value=today();$('target26').replaceChildren(...Object.keys(rates).map(c=>new Option(c,c)));
+ $('results26').replaceChildren();show('scout');run(track27)},'').dataset.tab='scout';
  profileSaved=state.saved;personal=state.identity||{};fillPersonal();
  if(['Admin','Responsable','Trésorier'].includes(role))button($('nav'),'Statistiques',()=>run(openStats),'').dataset.tab='statistics';
  {
@@ -439,12 +503,13 @@ function resetForm(d){
  $('sheet').reset();$('cat').replaceChildren();for(let c of Object.keys(rates))$('cat').add(new Option(c,c));
  $('day').value=today();fillSheet();
  if(d){for(let k of fields)if(!protectedFields.includes(k))$(k).value=d[k]??'';$('cat').value=d.cat;$('incident').checked=d.incident;$('iban').value=d.iban||''}
- category();if(d){$('kind').value=d.kind;sync()}
+ adapt26();category();if(d){$('kind').value=d.kind;sync()}
  $('identity').open=!personal.lic||!!d||(v('pay')==='Virement'&&!v('iban'))
 }
 $('sheet').addEventListener('invalid',e=>{if($('identity').contains(e.target))$('identity').open=true},true);
 $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(!readyForFee())return;
+ if(!valid26(birth26,v('day'),v('cat')))throw Error('Catégorie non autorisée à cette date.');
  if(protectedFields.some(k=>v(k)!==String(personal[k]).trim()))throw Error('Identité différente de Ma fiche. Actualise la page.');
  let id=crypto.randomUUID(),data=Object.fromEntries([...fields,'cat','kind'].map(k=>[k,v(k)])),price=amount();
  if(!!data.rouen!==!!data.visiteur){$(data.rouen?'visiteur':'rouen').focus();throw Error('Renseigne les deux scores ou laisse les deux cases vides.')}
@@ -551,7 +616,7 @@ function admin(state){
  if(!cfg[key])row.className='warn';
  }
  for(let k of ['seuil','delai'])$(k).value=cfg[k]??'';
- $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -595,11 +660,14 @@ $('findUser').oninput=$('whichUser').onchange=filterUsers;
 function bank(){let on=v('m_pay')==='Virement';$('m_bank').hidden=$('m_keepLabel').hidden=!on}
 $('m_pay').onchange=bank;
 function fillPersonal(){
+ $('birthBox').hidden=!isRef26;$('birth26').required=isRef26;$('birth26').max=today();$('birth26').value=birth26;$('birth26').readOnly=!!birth26;$('birth26').onchange();
  for(const k of protectedFields){
  $('m_'+k).readOnly=!!String(personal[k]||'').trim();
  $(k).readOnly=true;
  }
  $('m_lic').required=role==='Arbitre';
+ $('emailPanel').hidden=simulation;$('emailForm').reset();$('emailChange').open=false;
+ $('emailStatus').hidden=!user.new_email;$('emailStatus').textContent=user.new_email?'Confirmation en attente pour '+user.new_email:'';
  $('accountEmail').textContent=user.email;
  for(let k of [...profile,'iban'])$('m_'+k).value=personal[k]||(k==='pay'?'Espèces':'');
  $('m_keep').checked=!!personal.iban;bank()
@@ -613,7 +681,7 @@ $('personalForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  let data=Object.fromEntries([...profile,'iban'].map(k=>[k,v('m_'+k)]));
  let remember=$('m_keep').checked&&data.pay==='Virement';
  if(!remember)data.iban='';
- await rpc('identity',{data,remember});await load();if(role==='Arbitre')fillSheet();
+ if(isRef26&&!birth26&&!confirm('Confirmer la date de naissance du '+date(v('birth26'))+' ? Elle sera verrouillée.'))return;await rpc('identity',{data,remember,dob:v('birth26')});await load();if(role==='Arbitre'){fillSheet();adapt26();category()}
 },'Fiche enregistrée sur ton compte.')};
 function registration(on){loginPanel(on?'signup':'login');if(!on)$('signup').reset();notice()}
 $('join').onclick=()=>registration(true);
@@ -718,7 +786,100 @@ $('demoExit').onclick=()=>{if(confirm('Effacer les essais et revenir à la conne
 $('demoReset').onclick=()=>{if(!busy&&simulation&&confirm('Recommencer avec les deux dossiers fictifs ?')){simulation=false;role='Admin';launchDemo()}};
 
 window.addEventListener('hashchange',()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.has('access_token')||h.has('refresh_token')||h.has('error')||h.has('error_code'))location.reload()});
-start().catch(()=>{clearRemembered();loginPanel();notice('Connexion indisponible. Recharge la page.',true)});
+const rankOptions='<option value="">Tous les niveaux</option><option>Club</option><option>Régional</option>';
+function game27(g){return [date(g.day),g.hour,g.cat,g.teams,g.place].join(' · ')}
+async function courses27(){
+ const owner=role==='Arbitre',root=$('training27');root.replaceChildren();
+ const data=simulation?[{name:'Camille TEST',course:{rank:'Club',initial:'2024-09-01'}}]:await rpc('courses27');
+ show('training27');
+ html(root,'h2',owner?'Ma formation':'Formations des arbitres');
+ if(!data.length)html(root,'p','Aucun arbitre actif.');
+ for(const row of data){
+ const c=row.course,box=html(root,owner?'article':'details',owner?'':'<summary>'+esc(row.name)+' · '+esc(c.rank||'À renseigner')+'</summary>');
+ if(owner||simulation){
+ html(box,'p','Niveau · <b>'+esc(c.rank||'Non renseigné')+'</b>');
+ html(box,'p','Formation initiale · '+(date(c.initial)||'Non renseignée'));
+ html(box,'h3','Formations complémentaires');
+ for(const t of c.more||[])html(box,'p',date(t.day)+' · '+esc(t.title));
+ if(!c.more?.length)html(box,'small','Aucune formation complémentaire enregistrée.');
+ html(box,'p','Pour une correction, contacte le responsable arbitrage.');continue
+ }
+ const form=html(box,'form','<label>Niveau<select name=rank>'+rankOptions.replace('Tous les niveaux','Non renseigné')+'</select></label><label>Formation initiale<input type=date name=initial max="'+today()+'"></label><h3>Formations complémentaires</h3>');
+ form.elements.rank.value=c.rank||'';form.elements.initial.value=c.initial||'';
+ const more=html(form,'div','');
+ function add(t={}){
+ const line=html(more,'article','<label>Intitulé<input required maxlength=120></label><label>Date<input required type=date max="'+today()+'"></label>');
+ line.children[0].firstChild.nextSibling.value=t.title||'';line.querySelector('[type=date]').value=t.day||'';
+ button(line,'Retirer',()=>line.remove(),'bad')
+ }
+ for(const t of c.more||[])add(t);
+ button(form,'+ Ajouter une formation',()=>add());html(form,'button','Enregistrer');
+ form.onsubmit=e=>{e.preventDefault();run(async()=>{
+ const changes={initial:form.elements.initial.value,rank:form.elements.rank.value,more:[...more.children].map(line=>({title:line.querySelector('input').value.trim(),day:line.querySelector('[type=date]').value}))};
+ await rpc('save27',{uid:row.uid,before:c,...changes});Object.assign(c,changes);
+ box.querySelector('summary').textContent=row.name+' · '+(c.rank||'À renseigner');return 'Formation enregistrée.'
+ })}
+ }
+}
+async function track27(){
+ const root=$('track27');root.replaceChildren();if(simulation)return;
+ const rows=await rpc('tracking27');
+ if(page!=='scout')return;
+ html(root,'h2','Réponses aux invitations');
+ if(!rows.length)html(root,'p','Aucune demande récente.');
+ const groups=new Map();
+ for(const x of rows){
+ const key=game27(x.game);
+ if(!groups.has(key))groups.set(key,html(root,'article','<b>'+esc(key)+'</b>'));
+ const line=html(groups.get(key),'p',esc(x.name)+' · <b>'+ (x.answer===true?'Oui':x.answer===false?'Non':x.expired?'Sans réponse':'En attente')+'</b>');
+ html(line,'small',esc(x.when?stamp(x.when):x.status))
+ }
+}
+function select27(box,refs,params){
+ const form=html(box,'form','');
+ for(const x of refs){
+ const label=html(form,'label','<input type=checkbox> <b>'+esc([x.first,x.last].filter(Boolean).join(' '))+'</b> · '+esc(x.level)+' · '+esc(x.rank||'Niveau non renseigné'));
+ label.firstChild.value=x.uid||'';
+ }
+ if(!refs.length||simulation)return;
+ const checks=[...form.querySelectorAll('input')];
+ button(form,'Tout cocher / décocher',()=>{const on=checks.some(c=>!c.checked);checks.forEach(c=>c.checked=on)});
+ html(form,'label','Heure du match (Paris)<input required type=time name=hour>');
+ html(form,'label','Rencontre<input name=teams required maxlength=120 placeholder="Rouen – Amiens">');
+ html(form,'label','Lieu<input name=place required maxlength=120 placeholder="Patinoire">');
+ const send=html(form,'button','Demander les disponibilités');
+ form.onsubmit=e=>{e.preventDefault();run(async()=>{
+ const ids=checks.filter(c=>c.checked).map(c=>c.value);
+ if(!ids.length)throw Error('Sélectionne au moins un arbitre.');
+ const payload={...params,ids,...Object.fromEntries(new FormData(form))};
+ if(!confirm('Envoyer une invitation individuelle à '+ids.length+' arbitre(s) pour '+game27(payload)+' ?'))return;
+ const result=await rpc('invite27',payload);
+ send.disabled=true;await track27();return result.count+' invitation(s) mise(s) en file. '+(ids.length-result.count)+' déjà demandée(s).'
+ })}
+}
+async function reply27(){
+ const args=new URLSearchParams(location.hash.slice(1)),ticket=args.get('invite27'),choice=args.get('answer');
+ history.replaceState(null,'',location.pathname);
+ const root=document.querySelector('main');for(const child of root.children)child.style.display='none';
+ const panel=html(root,'article','<h1>Disponibilité</h1>');
+ try{
+ if(!['oui','non'].includes(choice))throw Error();
+ const db=supabase.createClient(CLUB.url,CLUB.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+ const submit=async value=>{const r=await db.rpc('respond27',{ticket,choice:value});if(r.error)throw Error();return r.data};
+ const info=await submit(null);
+ html(panel,'p',esc(game27(info.game)));
+ html(panel,'p','Réponse choisie · <b>'+esc(choice.toUpperCase())+'</b>');
+ html(panel,'small','Une seule réponse possible. Elle indique ta disponibilité et ne vaut pas désignation.');
+ const b=button(panel,'Confirmer • '+choice,async()=>{
+ b.disabled=true;
+ try{await submit(choice==='oui');panel.replaceChildren();html(panel,'h2','Merci, réponse enregistrée · '+esc(choice.toUpperCase()));html(panel,'p',esc(game27(info.game)))}
+ catch{html(panel,'p','Réponse non confirmée. Vérifie auprès du responsable arbitrage.')}
+ },'')
+ }catch{html(panel,'p','Lien expiré, déjà utilisé ou indisponible. Contacte le responsable arbitrage.')}
+}
+
+$('rank27').innerHTML=rankOptions;$('refresh27').onclick=()=>run(track27);
+if(location.hash.startsWith('#invite27='))reply27();else start().catch(()=>{clearRemembered();loginPanel();notice('Connexion indisponible. Recharge la page.',true)});
 
 function base64(bytes){
  let s='';for(let i=0;i<bytes.length;i+=16000)s+=String.fromCharCode(...bytes.subarray(i,i+16000));return btoa(s)

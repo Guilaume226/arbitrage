@@ -37,7 +37,8 @@ function adapt26(){
 }
 $('day').onchange=()=>{adapt26();category()};
 $('birth26').onchange=()=>{$('birthInfo').textContent=v('birth26')?'Saison '+statSeason(today())+' · '+level26(v('birth26'),today()):''};
-$('lookup26').oninput=()=>$('results26').replaceChildren();
+let nextGame29=null;
+$('lookup26').oninput=()=>{nextGame29=null;$('results26').replaceChildren()};
 $('lookup26').onsubmit=e=>{e.preventDefault();run(async()=>{
  const day=v('match26'),cat=v('target26'),rank=v('rank27'),root=$('results26');
  root.replaceChildren();
@@ -248,6 +249,73 @@ async function openStats(){
  draw();show('statistics')
 }
 
+let draft30=null,calls30=[],rev30=null,polling30=false;
+function manage30(box,x){
+ if(!x.gid||x.expired||x.cancelled)return;
+ const wrap=html(box,'details','<summary>Modifier ou annuler le match</summary>');
+ const f=html(wrap,'form','<label>Date<input type=date required name=day></label><label>Heure de Paris<input type=time required name=hour></label><small>Les arbitres convoqués restent désignés. Les autres seront sollicités à nouveau.</small><button>Modifier le créneau</button>');
+ f.elements.day.value=x.game.day;f.elements.hour.value=x.game.hour;
+ function apply(cancel){const p={gid:x.gid,before:x.game,day:f.elements.day.value,hour:f.elements.hour.value};
+ if(!confirm((cancel?'Annuler définitivement cette rencontre ?':'Déplacer le match au '+date(p.day)+' à '+p.hour+' ?')+' Les arbitres convoqués seront prévenus.'))return;
+ run(async()=>{await rpc(cancel?'cancel30':'move30',p);await load();show('scout');await track27();return 'Calendrier actualisé. Notifications enregistrées.'})}
+ f.onsubmit=e=>{e.preventDefault();apply(false)};button(wrap,'Annuler le match',()=>apply(true),'bad')
+}
+function link30(g){
+ draft30=g||null;
+ for(const k of ['day','hour','place','teams','cat']){
+ const el=$(k);if(g)el.value=g[k];el.readOnly=!!g
+ }
+ if(g){
+ adapt26();category();$('cat').disabled=true;
+ $('kind').value='';$('kind').required=true;sync()
+ }else $('cat').disabled=false;
+}
+function drafts30(list){
+ calls30=list;
+ const pick=$('link30');pick.replaceChildren(new Option('Nouvelle rencontre indépendante',''));
+ for(const g of list)pick.add(new Option(game27(g),g.gid));
+ pick.parentElement.hidden=!list.length;
+ pick.onchange=()=>{const g=calls30.find(x=>x.gid===pick.value);if(g)link30(g);else{link30(null);$('day').value=today();for(const k of ['place','teams','hour'])$(k).value='';adapt26();category()}}
+}
+function open30(g){
+ if(!readyForFee())return;
+ resetForm();$('link30').value=g.gid;link30(g);show('newfee');notice('Choisis le type de rencontre, puis complète la feuille avant envoi.')
+}
+async function poll30(){
+ if(!api||!user||!role||busy||simulation||document.hidden||polling30||$('alert30').open)return;
+ polling30=true;
+ try{
+ const {data,error}=await api.rpc('feed30',{});if(error||!data?.rev&&data?.rev!==0)return;
+ const changed=rev30!==null&&rev30!==data.rev;
+ if(changed&&['home','calendar'].includes(page)&&!busy){
+ const updated=await rpc('read');if(updated.role!==role)return;
+ if(page==='calendar'){setFixtures30(updated);calendar23()}
+ if(page==='home'&&role==='Arbitre')away28(updated)
+ rev30=data.rev
+ }else if(!changed)rev30=data.rev;
+ if(data.alerts?.length){
+ const dlg=$('alert30');dlg.replaceChildren();
+ for(const a of data.alerts){
+ html(dlg,'h2',a.newgame?'Horaire modifié':'Match annulé');
+ html(dlg,'p',esc(game27(a.oldgame)));
+ if(a.newgame)html(dlg,'p','<b>Nouveau créneau · '+date(a.newgame.day)+' à '+esc(a.newgame.hour)+'</b>')
+ }
+ button(dlg,'J’ai lu',()=>run(async()=>{await rpc('seen30',{ids:data.alerts.map(x=>x.id)});dlg.close()}),'');
+ dlg.showModal()
+ }
+ }finally{polling30=false}
+}
+setInterval(()=>poll30().catch(()=>{}),30000);
+document.addEventListener('visibilitychange',()=>poll30().catch(()=>{}));
+
+function setFixtures30(state){
+ fixtures23=role==='Arbitre'?state.rows.filter(x=>x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
+
+ for(const g of state.calls||[]){
+ const filed=fixtures23.find(x=>!x.called&&['day','hour','teams','place','cat','first','last'].every(k=>x[k]===g[k]));
+ if(filed)filed.called=true;else fixtures23.push(g)
+ }
+}
 let fixtures23=[],selected23=today(),query23='';
 function calendar23(){
  const root=$('calendar');root.replaceChildren();
@@ -266,7 +334,7 @@ function calendar23(){
  const groups=new Map();
  for(const x of fixtures23){
  if(!x.day?.startsWith(month))continue;
- const key=JSON.stringify([x.day,x.hour,x.cat,x.kind,x.place,x.teams].map(v=>fold(v||'')));
+ const key=x.gid||JSON.stringify([x.day,x.hour,x.cat,x.kind,x.place,x.teams].map(v=>fold(v||'')));
  if(!groups.has(key))groups.set(key,{...x,refs:[]});
  groups.get(key).refs.push([x.first,x.last].filter(Boolean).join(' ')||'Nom indisponible')
  }
@@ -306,6 +374,8 @@ async function load(initial=false,next=role){
  if(!state.v19&&!simulation)throw Error('Exécute 19_admin.sql dans Supabase.');
  if(!state.v16)throw Error('Exécute 16_identite.sql dans Supabase après la migration V15.');
  if(!state.v15)throw Error('Mise à jour nécessaire : exécute 15_cagnotte_stats.sql dans Supabase.');
+ if(!simulation&&!state.v30)throw Error('Exécute 30_rencontres.sql dans Supabase.');
+ if(!simulation&&!state.v29)throw Error('Exécute 29_remplacements.sql dans Supabase.');
  if(!simulation&&!state.v28)throw Error('Exécute 28_depuis_V24.sql dans Supabase.');
  if(!simulation&&!state.v27)throw Error('Exécute 27_depuis_V24.sql dans Supabase.');
  if(!simulation&&!state.v26)throw Error('Exécute 26_arbitres.sql dans Supabase.');
@@ -319,21 +389,17 @@ async function load(initial=false,next=role){
 ({role,cfg,rows}=state);rates=cfg.rates||{};
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
  $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
- fixtures23=role==='Arbitre'?rows.filter(x=>x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
- away28(state);
- for(const g of state.calls||[]){
- const filed=fixtures23.find(x=>['day','hour','teams','place','cat','first','last'].every(k=>x[k]===g[k]));
- if(filed)filed.called=true;else fixtures23.push(g)
- }
+ setFixtures30(state);away28(state);
+ setTimeout(()=>poll30().catch(()=>{}),350);
  $('calendar').replaceChildren();if(initial){selected23=today();query23=''}
  if(role!=='Table')button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
- if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee())show('newfee')},'').dataset.tab='newfee';
+ if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee()){if(draft30)resetForm();show('newfee')}},'').dataset.tab='newfee';
  birth26=simulation?'1990-01-01':state.dob||'';isRef26=state.roles.includes('Arbitre');
  $('results26').replaceChildren();
  $('training27').replaceChildren();$('track27').replaceChildren();
  if(['Arbitre','Admin','Responsable'].includes(role))button($('nav'),'Formation',()=>run(courses27),'').dataset.tab='training27';
  if(['Admin','Responsable'].includes(role))button($('nav'),'Recherche arbitres',()=>{
- $('match26').value=today();$('target26').replaceChildren(...Object.keys(rates).map(c=>new Option(c,c)));
+ nextGame29=null;$('match26').value=today();$('target26').replaceChildren(...Object.keys(rates).map(c=>new Option(c,c)));
  $('results26').replaceChildren();show('scout');run(track27)},'').dataset.tab='scout';
  profileSaved=state.saved;personal=state.identity||{};fillPersonal();
  if(['Admin','Responsable','Trésorier'].includes(role))button($('nav'),'Statistiques',()=>run(openStats),'').dataset.tab='statistics';
@@ -504,11 +570,12 @@ function required(k,on){$(k).disabled=!on;$(k).required=on&&!(k in photos14)}
 const tour=()=>v('kind')==='Tournoi',amount=()=>tour()?+v('fee'):rates[v('cat')][types.indexOf(v('kind'))];
 function sync(){
 let p=v('kind')==='Plateau';$('photos').hidden=p;$('hint').hidden=!p;for(let k of ['match','roster'])required(k,!p);
-$('custom').hidden=!tour();required('fee',tour());$('total').textContent=tour()?'Le montant validé sera payé par le club.':'Indemnité • '+money(amount());
+$('custom').hidden=!tour();required('fee',tour());$('total').textContent=!v('kind')?'Choisis un type de rencontre':tour()?'Le montant validé sera payé par le club.':'Indemnité • '+money(amount());
 $('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('keepLabel').hidden=$('bank').hidden=v('pay')!=='Virement';$('iban').required=false;$('iban').disabled=$('bank').hidden}
 $('cat').onchange=category;for(let k of ['kind','pay','incident'])$(k).onchange=sync;
 const fields=['day','hour','place','teams','rouen','visiteur','note',...profile];
 function resetForm(d){
+ link30(null);
  $('sheet').reset();$('cat').replaceChildren();for(let c of Object.keys(rates))$('cat').add(new Option(c,c));
  $('day').value=today();fillSheet();
  if(d){for(let k of fields)if(!protectedFields.includes(k))$(k).value=d[k]??'';$('cat').value=d.cat;$('incident').checked=d.incident;$('iban').value=d.iban||''}
@@ -522,6 +589,7 @@ $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(protectedFields.some(k=>v(k)!==String(personal[k]).trim()))throw Error('Identité différente de Ma fiche. Actualise la page.');
  let id=crypto.randomUUID(),data=Object.fromEntries([...fields,'cat','kind'].map(k=>[k,v(k)])),price=amount();
  if(!!data.rouen!==!!data.visiteur){$(data.rouen?'visiteur':'rouen').focus();throw Error('Renseigne les deux scores ou laisse les deux cases vides.')}
+ if(draft30)data.gid=draft30.gid;
  data.iban=$('iban').disabled?'':v('iban');data.incident=$('incident').checked;data.files=[];
  if(photoTasks)throw Error('Patiente pendant la préparation des photos.')
  let uploads=[];
@@ -625,7 +693,7 @@ function admin(state){
  if(!cfg[key])row.className='warn';
  }
  for(let k of ['seuil','delai'])$(k).value=cfg[k]??'';
- $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({call28:'Convocation',invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['call28','invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({schedule30:'Changement de match',away29:'Alerte indisponibilité',cancel29:'Annulation de convocation',call28:'Convocation',invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['schedule30','away29','cancel29','call28','invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -657,7 +725,15 @@ function admin(state){
  const remaining=countRefs-Number(!!hasRefRole(u))+Number(roles.includes('Responsable')&&!!u.confirmed);
  const caution=remaining<2&&(hasRefRole(u)||roles.includes('Responsable'))?'\n\nAttention, après cette modification, '+remaining+' compte(s) sur les 2 recommandés auront le profil « Responsable arbitrage ». La validation de sa propre feuille reste interdite. Continuer ?':'';
  if(confirm(u.email+' — '+(roles.map(roleLabel).join(', ')||'Suspendre le compte')+' ?'+caution))change('role',{email:u.email,roles,pending:waiting(u)},'Profils enregistrés.')})}
- filterUsers();$('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({identity:'Fiche personnelle',submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||(e.action.startsWith('Accès ')?e.action.replace(/\bTable\b/g,'Référent table de marque').replace(/Responsable(?! arbitrage)/g,'Responsable arbitrage'):e.action))+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
+ filterUsers();$('log').replaceChildren();for(const e of state.events||[]){
+ const labels={away28:'Indisponibilité déclarée',back28:'Indisponibilité retirée',hold:'Cagnotte bloquée',release:'Cagnotte débloquée',identity:'Fiche personnelle enregistrée',submit:'Feuille déposée',pay:'Paiement enregistré',settings:'Paramètres modifiés',request:'Demande de règlement',approve:'Feuille validée',reject:'Feuille refusée'};
+ const action=labels[e.action]||(e.action.startsWith('Accès ')?e.action.replace(/\bTable\b/g,'Référent table de marque').replace(/Responsable(?! arbitrage)/g,'Responsable arbitrage'):e.action);
+ const card=html($('log'),'article','<small>'+esc(stamp(e.at)+' • '+(e.auteur||e.email||'Compte supprimé'))+'</small><br><strong>'+esc(action)+'</strong>');
+ (e.details||[]).forEach((x,i)=>{
+ const text=[e.action==='Remplacement'?(i?'Remplaçant':'Arbitre remplacé'):'',x.name,x.teams,x.cat,x.day?date(x.day):'',x.hour].filter(Boolean).join(' • ');
+ html(card,'div',esc(text||'Référence indisponible'))
+ })
+}
 }
 $('settings').onsubmit=e=>{e.preventDefault();
  let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{delai:+v('delai'),seuil:+v('seuil'),rates:next},'Seuils et barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
@@ -839,16 +915,42 @@ async function track27(){
  html(root,'h2','Réponses aux invitations');
  if(!rows.length)html(root,'p','Aucune demande récente.');
  const groups=new Map();
+ const conflicts=rows.filter(x=>x.away&&x.selected&&!x.expired);
+ const available=x=>x.answer===true&&!x.expired&&!x.selected&&!x.away&&!x.replaced&&x.eligible!==false;
+ if(conflicts.length)html(root,'p',conflicts.length+' remplacement(s) à organiser').className='red28';
+ for(const x of conflicts){
+ const box=html(root,'article','<b>'+esc(game27(x.game))+'</b><p>'+esc(x.name)+' · indisponible</p>');
+ const candidates=rows.filter(r=>available(r)&&game27(r.game)===game27(x.game));
+ if(candidates.length){
+ const pick=html(box,'label','Remplaçant ayant répondu oui<select><option value="">Choisir un arbitre</option></select>').lastChild;
+ for(const r of candidates)pick.add(new Option(r.name,r.iid));
+ button(box,'Confirmer le remplacement',()=>run(async()=>{
+ if(!pick.value)throw Error('Sélectionne le remplaçant.');
+ if(!confirm('Remplacer '+x.name+' par '+pick.selectedOptions[0].text+' pour '+game27(x.game)+' ? Les deux arbitres seront prévenus par mail.'))return;
+ await rpc('replace29',{former:x.iid,ids:[pick.value]});await load();show('scout');await track27();return 'Remplacement enregistré. Convocation et annulation mises en file.'
+ }),'')
+ }else html(box,'small','Aucune autre réponse positive disponible pour le moment.');
+ button(box,'Solliciter d’autres arbitres',()=>{
+ $('match26').value=x.game.day;$('target26').value=x.game.cat;$('rank27').value='';
+ if(!v('target26'))return notice('Cette catégorie ne figure plus dans les barèmes.',true);
+ nextGame29=x.game;$('lookup26').requestSubmit();$('lookup26').scrollIntoView()
+ })
+ }
  for(const x of rows){
  const key=game27(x.game);
- if(!groups.has(key))groups.set(key,html(root,'article','<b>'+esc(key)+'</b>'));
+ if(!groups.has(key)){
+ const item=html(root,'article','<b>'+esc(key)+'</b>');groups.set(key,item);
+ if(x.cancelled)html(item,'p','Match annulé').className='warn';else manage30(item,x)
+ }
+ if(x.cancelled)continue;
  const box=groups.get(key);
- if(x.answer===true&&!x.expired&&!x.selected&&!x.away){
+ if(x.replaced){html(box,'p',esc(x.name)+' · Remplacé');continue}
+ if(available(x)&&!conflicts.some(y=>game27(y.game)===key)){
  const check=html(box,'label','<input type=checkbox> Retenir '+esc(x.name)+' · Oui').firstChild;check.value=x.iid;
  }else{
  const line=html(box,'p',esc(x.name)+' · <b>'+ (x.answer===true?'Oui':x.answer===false?'Non':x.expired?'Sans réponse':'En attente')+'</b>');
  html(line,'small',esc(x.selected?'Convoqué · '+(x.delivery||'En attente'):x.when?stamp(x.when):x.status));
- if(x.away)html(line,'small','Indisponible sur cette date').className='red28'
+ if(x.away&&!x.expired)html(line,'small','Indisponible sur cette date').className='red28'
  }
  }
  for(const [key,box] of groups)if(box.querySelector('input'))button(box,'Envoyer les convocations',()=>run(async()=>{
@@ -869,6 +971,10 @@ function select27(box,refs,params){
  html(form,'label','Heure du match (Paris)<input required type=time name=hour>');
  html(form,'label','Rencontre<input name=teams required maxlength=120 placeholder="Rouen – Amiens">');
  html(form,'label','Lieu<input name=place required maxlength=120 placeholder="Patinoire">');
+ if(nextGame29&&nextGame29.day===params.day&&nextGame29.cat===params.cat){
+ for(const k of ['teams','place','hour']){form.elements[k].value=nextGame29[k];form.elements[k].readOnly=true}
+ html(form,'small','Données de la rencontre reprises. Les arbitres déjà sollicités ne recevront pas de doublon.')
+ }
  const send=html(form,'button','Demander les disponibilités');
  form.onsubmit=e=>{e.preventDefault();run(async()=>{
  const ids=checks.filter(c=>c.checked).map(c=>c.value);
@@ -997,6 +1103,18 @@ function away28(state){
  const periods=state.away||[],now=today(),active=periods.find(p=>p.start<=now&&now<=p.end);
  const calls=(state.calls||[]).filter(g=>g.day>=now).sort((a,b)=>(a.day+a.hour).localeCompare(b.day+b.hour));
  const box=html(root,'article','');
+ const pending=(state.calls||[]).filter(g=>g.gid&&!state.rows?.some(x=>x.data.gid===g.gid&&!['Refusé','Supprimé'].includes(x.state)));
+ if(!draft30||page!=='newfee')drafts30(pending);
+ if(pending.length){
+ const area=html(root,'article','<h3>Feuilles préremplies</h3>');
+ for(const g of pending){
+ const item=html(area,'details','<summary>'+esc(game27(g))+(g.hidden30?' · Retirée':'')+'</summary>');
+ if(!g.hidden30)button(item,'Compléter la feuille',()=>open30(g),'');
+ button(item,g.hidden30?'Restaurer la fiche':'Supprimer la fiche préremplie',()=>{
+ if(g.hidden30||confirm('Retirer ce brouillon ? Ta convocation et les feuilles envoyées sont conservées.'))change('hide30',{gid:g.gid,hide:!g.hidden30},'Liste mise à jour.')
+ })
+ }
+ }
  if(active)html(box,'p','INDISPONIBLE jusqu’au '+date(active.end)+' inclus').className='red28';
  const label=html(box,'label','<input type=checkbox role=switch class=switch28> Indisponibilité');
  const control=label.firstChild;control.checked=!!active;
@@ -1007,14 +1125,14 @@ function away28(state){
  if(active)button(box,'Ajouter une période',()=>form.hidden=!form.hidden);
  form.onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(form));
  if(p.start>p.end||p.end<now)return notice('Vérifie les deux dates.',true);
- if(calls.some(g=>g.day>=p.start&&g.day<=p.end)&&!confirm('Tu es déjà convoqué sur cette période. Préviens le responsable, la convocation reste en place. Continuer ?'))return;
+ if(calls.some(g=>g.day>=p.start&&g.day<=p.end)&&!confirm('Tu es déjà convoqué sur cette période. Le responsable sera alerté par mail. La convocation reste en place jusqu’au remplacement. Continuer ?'))return;
  change('away28',p,'Période enregistrée.')};
  for(const p of periods)button(box,date(p.start)+' – '+date(p.end)+' · Retirer',()=>remove(p));
  if(calls.length)html(box,'h3','Mes convocations');
  for(const g of calls){
  const conflict=periods.some(p=>g.day>=p.start&&g.day<=p.end);
  button(box,game27(g),()=>{selected23=g.day;query23='';calendar23();show('calendar')});
- if(conflict)html(box,'p','Conflit de disponibilité · préviens le responsable arbitrage.').className='red28'
+ if(conflict)html(box,'p','Conflit de disponibilité · remplacement à confirmer par le responsable.').className='red28'
  }
 }
 function edit28(parent,u){

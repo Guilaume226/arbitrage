@@ -130,7 +130,7 @@ $('active').onchange=()=>{
  if(page==='newfee'&&!confirm('Changer de profil et abandonner la saisie en cours ?'))return;
  run(()=>load(true,next))
 };
-let held15=false,blocked15=[],statsData=[],statsFilters={};
+let season22,held15=false,blocked15=[],statsData=[],statsFilters={};
 const statSeason=d=>{const y=Number(d.slice(0,4))-(Number(d.slice(5,7))<7?1:0);return y+'–'+(y+1)};
 const statMatch=r=>['Amical','Championnat'].includes(r.kind);
 function metrics15(list){
@@ -190,25 +190,88 @@ async function openStats(){
  draw();show('statistics')
 }
 
+let fixtures23=[],selected23=today(),query23='';
+function calendar23(){
+ const root=$('calendar');root.replaceChildren();
+ const panel=html(root,'article','<h2>Calendrier des rencontres</h2><small>Feuilles déposées, hors refus et corbeille. Les arbitres sont regroupés par rencontre.</small><label>Rechercher dans le mois<input type="search" placeholder="Arbitre, équipe, lieu ou catégorie"></label><div class="month23"></div><div class="days23"></div><div class="list23"></div>');
+ if(role==='Arbitre'){
+ panel.querySelector('h2').textContent='Mes arbitrages';
+ panel.querySelector('small').textContent='Uniquement tes feuilles déposées, hors refus et corbeille.';
+ panel.querySelector('input').placeholder='Équipe, lieu ou catégorie';
+ }
+ const input=panel.querySelector('input'),bar=panel.querySelector('.month23'),grid=panel.querySelector('.days23'),list=panel.querySelector('.list23');
+ input.value=query23;
+ const fold=t=>t.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
+ const iso=d=>d.toLocaleDateString('sv-SE'),fmt=(d,opt)=>d.toLocaleDateString('fr-FR',opt);
+ function paint(){
+ const [y,m]=selected23.split('-').map(Number),start=new Date(y,m-1,1,12),month=selected23.slice(0,7);
+ const groups=new Map();
+ for(const x of fixtures23){
+ if(!x.day?.startsWith(month))continue;
+ const key=JSON.stringify([x.day,x.hour,x.cat,x.kind,x.place,x.teams].map(v=>fold(v||'')));
+ if(!groups.has(key))groups.set(key,{...x,refs:[]});
+ groups.get(key).refs.push([x.first,x.last].filter(Boolean).join(' ')||'Nom indisponible')
+ }
+ const matches=[...groups.values()].filter(x=>fold([x.place,x.teams,x.cat,x.kind,...x.refs].join(' ')).includes(fold(query23))).sort((a,b)=>(a.day+a.hour).localeCompare(b.day+b.hour));
+ bar.replaceChildren();grid.replaceChildren();list.replaceChildren();
+ function move(n){selected23=iso(new Date(y,m-1+n,1,12));paint()}
+ button(bar,'‹',()=>move(-1)).ariaLabel='Mois précédent';
+ html(bar,'b',fmt(start,{month:'long',year:'numeric'}));
+ button(bar,'›',()=>move(1)).ariaLabel='Mois suivant';
+ for(const day of ['Lu','Ma','Me','Je','Ve','Sa','Di'])html(grid,'small',day);
+ for(let i=0;i<(start.getDay()+6)%7;i++)html(grid,'span','');
+ for(let i=1;i<=new Date(y,m,0).getDate();i++){
+ const day=month+'-'+String(i).padStart(2,'0'),n=matches.filter(x=>x.day===day).length;
+ const b=button(grid,i,()=>{selected23=day;paint();list.scrollIntoView({block:'nearest'})},day===selected23?'chosen23':n?'has23':'empty23');
+ b.setAttribute('aria-label',date(day)+' · '+n+' rencontre(s)');b.setAttribute('aria-pressed',String(day===selected23));
+ if(n)html(b,'span',String(n));
+ }
+ const nav=html(list,'div','');nav.className='month23';
+ button(nav,'Aujourd’hui',()=>{selected23=today();query23=input.value='';paint()});
+ button(nav,'Tout le mois · '+matches.length,()=>{selected23=month+'-00';paint()});
+ const visible=matches.filter(x=>selected23.endsWith('-00')||x.day===selected23);
+ if(!visible.length)html(list,'p',selected23.endsWith('-00')?'Aucune rencontre ce mois-ci.':'Aucune rencontre le '+date(selected23)+'.');
+ for(const x of visible){
+ const item=html(list,'div','');item.className='game23';
+ html(item,'small',esc(date(x.day)+' · '+x.hour+' · '+x.cat+' · '+x.kind));
+ html(item,'b',esc(x.teams));html(item,'div',esc(x.place+(x.score?' · '+x.score:'')));
+ if(role==='Arbitre')html(item,'p','<b>Ma feuille</b> · '+esc(x.status24));
+ else html(item,'p','<b>'+ (x.refs.length>1?'Arbitres':'Arbitre')+'</b> · '+esc(x.refs.join(', ')))
+ }
+ }
+ input.oninput=()=>{query23=input.value;selected23=selected23.slice(0,7)+'-00';paint()};paint()
+}
+
 async function load(initial=false,next=role){
  let state=await rpc('read',next?{_active:next}:{});
  if(state.version!==10)throw Error('Exécute le script 10_tresorerie.sql dans Supabase.');
  if(!state.v19&&!simulation)throw Error('Exécute 19_admin.sql dans Supabase.');
  if(!state.v16)throw Error('Exécute 16_identite.sql dans Supabase après la migration V15.');
  if(!state.v15)throw Error('Mise à jour nécessaire : exécute 15_cagnotte_stats.sql dans Supabase.');
+ if(!simulation&&!state.v23)throw Error('Exécute 23_profils_calendrier.sql dans Supabase.');
+ if(!simulation&&!state.v22)throw Error('Exécute 22_saison.sql dans Supabase.');
+ season22=state.sy?state.sy+'–'+(state.sy+1):statSeason(today());
  held15=!!state.held;blocked15=state.blocked||[];statsData=[];$('statistics').replaceChildren();if(initial)statsFilters={};
  $('active').replaceChildren(...state.roles.map(r=>new Option(state.superAdmin&&r==='Admin'?'Super Admin':roleLabel(r),r,false,r===state.role)));
  $('switcher').hidden=state.roles.length<2;
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
-({role,cfg,rows}=state);rates=cfg.rates;
+({role,cfg,rows}=state);rates=cfg.rates||{};
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
  $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
- button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
+ fixtures23=role==='Arbitre'?rows.filter(x=>x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
+ $('calendar').replaceChildren();if(initial){selected23=today();query23=''}
+ if(role!=='Table')button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
  if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee())show('newfee')},'').dataset.tab='newfee';
  profileSaved=state.saved;personal=state.identity||{};fillPersonal();
  if(['Admin','Responsable','Trésorier'].includes(role))button($('nav'),'Statistiques',()=>run(openStats),'').dataset.tab='statistics';
- button($('nav'),'Ma fiche',()=>show('personal'),'').dataset.tab='personal';
+ {
+ button($('nav'),role==='Arbitre'?'Mon calendrier':'Calendrier',()=>{calendar23();show('calendar')},'').dataset.tab='calendar';
+ }
+ $('personalForm').closest('article').hidden=role==='Table';
+ button($('nav'),role==='Table'?'Mon compte':'Ma fiche',()=>show('personal'),'').dataset.tab='personal';
  button($('nav'),'Actualiser',()=>run(()=>page==='statistics'?openStats():load()),'');
+ if(role==='Table'){calendar23();show('calendar');return}
+ if(!initial&&page==='calendar'){calendar23();root='calendar'}
  const filterBefore=v('filter');const manager=role==='Admin';
  $('filter').querySelectorAll('[data-admin]').forEach(o=>o.remove());
  $('historyTitle').textContent=manager?'Toutes les feuilles':'Historique';
@@ -226,29 +289,34 @@ async function load(initial=false,next=role){
  if(!manager)dashboard();historyList()}
  show(manager&&!initial&&page==='home'?'home':root)
 }
+function next22(y){const a=Number(y.slice(0,4))+1;return a+'–'+(a+1)}
 function dashboard(){
- let due=rows.filter(x=>x.state==='Validé'),wait=rows.filter(x=>x.state==='En attente'),paid=rows.filter(x=>x.state==='Payé');
- $('balance').innerHTML='<div class=hero><div>'+(role==='Arbitre'?'Ma cagnotte':'Total à régler')+' · toutes saisons</div><strong>'+money(sum(due))+'</strong><small>'+due.length+' indemnité(s) validée(s) · '+money(sum(paid))+' versés</small>'+(role==='Trésorier'?'':'<small>'+wait.length+' dossier(s) à vérifier · '+money(sum(wait))+' en attente</small>')+'</div>';
+ const current=rows.filter(x=>season(x)===season22),past=rows.filter(x=>season(x)<season22&&x.state==='Validé');
+ let due=current.filter(x=>x.state==='Validé'),wait=current.filter(x=>x.state==='En attente'),paid=current.filter(x=>x.state==='Payé');
+ $('balance').innerHTML='<div class=hero><div>'+(role==='Arbitre'?'Ma cagnotte':'Total à régler')+' · '+season22+'</div><strong>'+money(sum(due))+'</strong><small>'+due.length+' indemnité(s) validée(s) · '+money(sum(paid))+' versés</small>'+(role==='Trésorier'?'':'<small>'+wait.length+' dossier(s) à vérifier · '+money(sum(wait))+' en attente</small>')+'</div>';
  const hero=$('balance').firstChild;
+ html(hero,'small','Clôture le 30 juin '+season22.slice(-4)+'. Le solde restant est réservé à la licence de la saison suivante.');
+ for(const yr of [...new Set(past.map(season))].sort().reverse())html($('balance'),'article','<b>'+yr+' · '+money(sum(past.filter(x=>season(x)===yr)))+'</b><br>Réservé à la licence '+next22(yr)+' · à confirmer par la trésorerie.');
  if(role==='Arbitre'){
   html(hero,'small',held15?'Paiement bloqué à ta demande. Les nouvelles indemnités continuent de s’ajouter.':'Tu peux laisser tes indemnités s’accumuler pour ta licence annuelle.');
   button(hero,held15?(due.length?'Débloquer et demander '+money(sum(due)):'Débloquer la cagnotte'):'Bloquer ma cagnotte',()=>{
-   if(confirm(held15?'Lever le blocage pour les indemnités actuelles et futures et demander le paiement de tout le solde validé ?':'Suspendre le paiement de toutes tes indemnités actuelles et futures ? Les demandes en cours seront annulées. Préviens le trésorier si un virement est déjà prévu.'))change(held15?'release':'hold',{},held15?(due.length?'Cagnotte débloquée et paiement demandé.':'Cagnotte débloquée.'):'Cagnotte bloquée. Les indemnités continuent de se cumuler.')
+   if(confirm(held15?'Lever le blocage pour les indemnités actuelles et futures et demander le paiement de tout le solde validé ?':'Suspendre le paiement de tes indemnités de la saison en cours ? Les demandes en cours seront annulées. Préviens le trésorier si un virement est déjà prévu.'))change(held15?'release':'hold',{},held15?(due.length?'Cagnotte débloquée et paiement demandé.':'Cagnotte débloquée.'):'Cagnotte bloquée. Les indemnités continuent de se cumuler.')
   },held15?'hold15':'alt15')
  }else{
   html(hero,'small','Payable maintenant : '+money(sum(due.filter(x=>!blocked15.includes(x.owner_id))))+' · Bloqué : '+money(sum(due.filter(x=>blocked15.includes(x.owner_id)))))
  }
  if(role==='Arbitre'&&due.length&&!held15){
- let b=button($('balance').firstChild,due.some(x=>!x.requested)?'Demander le paiement':'Paiement demandé',()=>{if(confirm('Demander le règlement de toutes les indemnités validées ?'))change('request',{},'Demande enregistrée.')});b.disabled=due.every(x=>x.requested)}
+ let b=button($('balance').firstChild,due.some(x=>!x.requested)?'Demander le paiement':'Paiement demandé',()=>{if(confirm('Demander le règlement des indemnités validées de la saison en cours ?'))change('request',{},'Demande enregistrée.')});b.disabled=due.every(x=>x.requested)}
  $('groups').replaceChildren();
- for(let uid of new Set(due.map(x=>x.owner_id))){
- let lot=due.filter(x=>x.owner_id===uid),age=Math.floor((Date.now()-Math.min(...lot.map(x=>Date.parse(x.reviewed))))/86400000);
- let group=html($('groups'),'details','<summary><span>'+money(sum(lot))+'</span>'+esc(nameOf(lot[0]))+'</summary><small>'+lot.length+' à régler · depuis '+age+' j</small>');
- if(blocked15.includes(uid)||(role==='Arbitre'&&held15)){
+ for(const yr of [season22,...new Set(past.map(season))])for(let uid of new Set([...due,...past].filter(x=>season(x)===yr).map(x=>x.owner_id))){
+ const closed=yr!==season22;
+ let lot=[...due,...past].filter(x=>x.owner_id===uid&&season(x)===yr),age=Math.floor((Date.now()-Math.min(...lot.map(x=>Date.parse(x.reviewed))))/86400000);
+ let group=html($('groups'),'details','<summary><span>'+money(sum(lot))+'</span>'+esc(nameOf(lot[0])+' · '+yr)+'</summary><small>'+lot.length+' à régler · depuis '+age+' j</small>');
+ if(!closed&&(blocked15.includes(uid)||(role==='Arbitre'&&held15))){
  html(group.querySelector('summary'),'small','Paiement bloqué par l’arbitre').className='warn';
  for(const x of lot)html(group,'p',esc(date(x.data.day)+' · '+x.data.cat+' · '+x.data.teams+' · '+money(x.price)));
  continue}
- if(lot.some(x=>x.requested))html(group.querySelector('summary'),'small','Paiement demandé · '+money(sum(lot.filter(x=>x.requested))));
+ if(!closed&&lot.some(x=>x.requested))html(group.querySelector('summary'),'small','Paiement demandé · '+money(sum(lot.filter(x=>x.requested))));
  if(age>=cfg.delai||sum(lot)>=cfg.seuil)html(group.querySelector('summary'),'small','Seuil ou délai atteint');
  if(role!=='Trésorier'){for(let x of lot)html(group,'p',date(x.data.day)+' · '+esc(x.data.cat)+' · '+money(x.price));continue}
  let form=html(group,'form','<small>Les lignes cochées seront réglées en une seule fois. Décoche une ligne pour la laisser en attente.</small>');
@@ -256,10 +324,17 @@ function dashboard(){
  const boxes=[...form.querySelectorAll('input')],chosen=()=>lot.filter((x,i)=>boxes[i].checked);
  button(form,'Tout cocher / décocher',()=>{let on=chosen().length!==lot.length;boxes.forEach(b=>b.checked=on);update()});
  html(form,'div','<label>Mode de règlement<select name=mode><option>Virement</option><option>Chèque</option><option>Espèces</option></select></label><label>Date<input type=date required name=date max="'+today()+'" value="'+today()+'"></label><label>Référence facultative<input name=ref maxlength=80></label>');
+ const mode=form.elements.mode,reference=form.elements.ref;
+ if(closed)mode.replaceChildren();
+ mode.add(new Option('Licence '+next22(yr),'Licence'));
+ function updateRef(){reference.required=mode.value==='Licence';reference.parentNode.firstChild.textContent=reference.required?'Référence de licence obligatoire':'Référence facultative'}
+ mode.onchange=updateRef;updateRef();
+ if(!closed&&!simulation)for(const x of lot)if(x.data.pay==='Virement')button(form,'Consulter l’IBAN · '+date(x.data.day)+' · '+x.id.slice(0,8),()=>run(async()=>{
+ const bank=await rpc('bank22',{id:x.id});alert(bank.value||'IBAN non fourni. Contacte l’arbitre.')}))
  button(form,'PDF de la sélection',()=>{if(chosen().length)pdf(chosen())});
  let b=html(form,'button','');function update(){b.textContent=(simulation?'Simuler le paiement · ':'Marquer comme payé · ')+money(sum(chosen()));b.disabled=!chosen().length}form.onchange=update;update();
  form.onsubmit=e=>{e.preventDefault();let list=chosen(),p={...Object.fromEntries(new FormData(form)),ids:list.map(x=>x.id),total:sum(list)};
- if(confirm((simulation?'Simuler le règlement de ':'Confirmer le règlement déjà effectué de ')+money(p.total)+' à '+nameOf(lot[0])+' ? Cette action est définitive et ne déclenche aucun virement.'))change('pay',p,'Paiement enregistré. Le justificatif est dans l’historique.')}
+ if(confirm((p.mode==='Licence'?'Confirmer la déduction déjà effectuée sur la licence '+next22(yr)+' de ':simulation?'Simuler le règlement de ':'Confirmer le règlement déjà effectué de ')+money(p.total)+' à '+nameOf(lot[0])+' ? Cette action est définitive et ne déclenche aucun virement.'))change('pay',p,'Paiement enregistré. Le justificatif est dans l’historique.')}
  }
 }
 function inProgress(x){return ['En attente','Validé'].includes(x.state)}
@@ -284,7 +359,7 @@ function historyList(){
  if(p)button(el,'Récapitulatif du paiement',()=>pdf(rows.filter(y=>y.payment?.id===p.id)));
  for(let path of d.files||[])button(el,({match:'Feuille',roster:'Roster',report:'Rapport'})[path.split('/')[2].split('-')[0]]+' · '+path.split('-').at(-1),()=>run(async()=>{let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;download(data,path.split('/').pop())}));
  if(role==='Admin'){
- if(x.state==='Validé'&&blocked15.includes(x.owner_id))html(el,'p','Cagnotte bloquée par l’arbitre. Seul l’arbitre peut la débloquer.').className='warn';
+ if(x.state==='Validé'&&season(x)===season22&&blocked15.includes(x.owner_id))html(el,'p','Cagnotte bloquée par l’arbitre. Seul l’arbitre peut la débloquer.').className='warn';
  if(x.state==='Validé')button(el,'Remettre en attente',()=>manageFee(x,'reopen'));
  if(inProgress(x))button(el,'Supprimer la feuille',()=>manageFee(x,'trash'),'bad');
  if(x.state==='Supprimé')button(el,'Restaurer en attente',()=>manageFee(x,'restore'));
@@ -357,7 +432,7 @@ const tour=()=>v('kind')==='Tournoi',amount=()=>tour()?+v('fee'):rates[v('cat')]
 function sync(){
 let p=v('kind')==='Plateau';$('photos').hidden=p;$('hint').hidden=!p;for(let k of ['match','roster'])required(k,!p);
 $('custom').hidden=!tour();required('fee',tour());$('total').textContent=tour()?'Le montant validé sera payé par le club.':'Indemnité • '+money(amount());
-$('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('keepLabel').hidden=$('bank').hidden=v('pay')!=='Virement';required('iban',!$('bank').hidden)}
+$('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('keepLabel').hidden=$('bank').hidden=v('pay')!=='Virement';$('iban').required=false;$('iban').disabled=$('bank').hidden}
 $('cat').onchange=category;for(let k of ['kind','pay','incident'])$(k).onchange=sync;
 const fields=['day','hour','place','teams','rouen','visiteur','note',...profile];
 function resetForm(d){
@@ -443,7 +518,7 @@ function indemnityPDF(PDF,list,test=false){
   row('ÉQUIPES OU ÉVÉNEMENT',d.teams)
   title('Règlement et suivi')
   row('MODE DEMANDÉ',d.pay,'IMPUTATION',cat?'Règlement direct par la catégorie':x.charge_category?'Club • budget '+d.cat:'Club')
-  if(d.pay==='Virement'&&d.iban)row('IBAN',d.iban.replace(/\s/g,'').replace(/(.{4})/g,'$1 ').trim())
+
   row('DÉPÔT',when(x.created),'DÉCISION',when(x.reviewed))
   if(p){row('RÈGLEMENT',day(p.date)+' • '+p.mode,'RÉFÉRENCE',p.ref);row('LOT',p.id)}
   if(list.length>1)row('TOTAL DES '+list.length+' INDEMNITÉS',eur(total),'FICHE',String(i+1)+' / '+list.length)
@@ -467,11 +542,16 @@ function addRate(c,values){
  let row=$('grid').insertRow();row.dataset.cat=c;row.insertCell().textContent=c;
  for(let a of values){let input=document.createElement('input');input.type='number';input.min=0;input.max=9999;input.step='.01';input.value=a??'';row.insertCell().append(input)}}
 $('add').onclick=()=>{let c=prompt('Nom de la catégorie')?.trim();if(c&&/^[\p{L}\d .-]{1,14}$/u.test(c)&&!all('#grid tr').some(x=>x.dataset.cat===c))addRate(c,[null,null,null])};
-function roleLabel(r){return r==='Responsable'?'Responsable arbitrage':r}
+function roleLabel(r){return r==='Table'?'Référent table de marque':r==='Responsable'?'Responsable arbitrage':r}
 function hasRefRole(u){return u.confirmed&&u.profil!=='Suspendu'&&u.profil!=='Non activé'&&u.roles.includes('Responsable')}
 function admin(state){
- for(let k of ['r','t','tablemail','cc','seuil','delai'])$(k).value=cfg[k]??'';
- $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+' · '+x.statut));if(state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
+ $('routing23').replaceChildren();
+ for(const [key,title] of [['r','Responsables arbitrage'],['t','Trésoriers'],['tablemail','Référents table de marque'],['cc','Super Admin en copie']]){
+ const row=html($('routing23'),'p','<b>'+title+'</b><br>'+esc(cfg[key]?.split(';').join(' · ')||(key==='cc'?'Compte confirmé introuvable':'Aucun compte actif. Envoi au Super Admin.')));
+ if(!cfg[key])row.className='warn';
+ }
+ for(let k of ['seuil','delai'])$(k).value=cfg[k]??'';
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -494,7 +574,7 @@ function admin(state){
  html(l,'p',u.confirmed?'Vérifie l’identité du demandeur auprès du club avant de valider.':'Ancienne demande non confirmée. Utiliser le lien reçu ou contacter le club. Validation bloquée.');
  button(l,'Refuser la demande',()=>{if(confirm('Refuser la demande de '+u.email+' ?'))change('role',{email:u.email,roles:[],pending:true},'Accès refusé. Compte suspendu.')},'bad');
  if(!u.confirmed)continue}
- for(let r of ['Admin','Responsable','Arbitre','Trésorier']){
+ for(let r of ['Admin','Responsable','Arbitre','Trésorier','Table']){
  let label=html(l,'label','<input type=checkbox value="'+r+'">'+roleLabel(r)),box=label.firstChild;box.checked=u.roles.includes(r);box.disabled=own&&r==='Admin'}
  button(l,waiting(u)?'Valider et attribuer les profils':'Enregistrer les profils',()=>{
  let roles=[...l.querySelectorAll('input:checked')].map(b=>b.value);
@@ -502,14 +582,10 @@ function admin(state){
  const remaining=countRefs-Number(!!hasRefRole(u))+Number(roles.includes('Responsable')&&!!u.confirmed);
  const caution=remaining<2&&(hasRefRole(u)||roles.includes('Responsable'))?'\n\nAttention, après cette modification, '+remaining+' compte(s) sur les 2 recommandés auront le profil « Responsable arbitrage ». La validation de sa propre feuille reste interdite. Continuer ?':'';
  if(confirm(u.email+' — '+(roles.map(roleLabel).join(', ')||'Suspendre le compte')+' ?'+caution))change('role',{email:u.email,roles,pending:waiting(u)},'Profils enregistrés.')})}
- filterUsers();$('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({identity:'Fiche personnelle',submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||(e.action.startsWith('Accès ')?e.action.replace(/Responsable(?! arbitrage)/g,'Responsable arbitrage'):e.action))+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
+ filterUsers();$('log').replaceChildren();for(let e of state.events||[])html($('log'),'p',esc(stamp(e.at)+' • '+e.email+' • '+({identity:'Fiche personnelle',submit:'Dépôt',pay:'Paiement',settings:'Paramètres',request:'Demande de règlement',approve:'Validation',reject:'Refus'}[e.action]||(e.action.startsWith('Accès ')?e.action.replace(/\bTable\b/g,'Référent table de marque').replace(/Responsable(?! arbitrage)/g,'Responsable arbitrage'):e.action))+' '+(e.refs||[]).map(id=>id.slice(0,8)).join(', ')))
 }
 $('settings').onsubmit=e=>{e.preventDefault();
- for(let k of ['r','t','tablemail']){
- let items=[...new Set(v(k).toLowerCase().split(/[\s,;]+/).filter(Boolean))],test=document.createElement('input');test.type='email';
- for(let item of items){test.value=item;if(!test.validity.valid||!item.split('@').pop().includes('.')){notice('Adresse invalide : '+item,true);$(k).focus();return}}
- $(k).value=items.join('\n')}
- let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{r:v('r'),t:v('t'),cc:v('cc'),tablemail:v('tablemail'),delai:+v('delai'),seuil:+v('seuil'),rates:next},'Destinataires et barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
+ let next=Object.fromEntries(all('#grid tr').map(row=>[row.dataset.cat,[...row.querySelectorAll('input')].map(i=>i.value===''?null:+i.value)]));change('settings',{delai:+v('delai'),seuil:+v('seuil'),rates:next},'Seuils et barèmes enregistrés. Les anciens dossiers conservent leurs montants.')};
 function filterUsers(){
  let n=0,allUsers=all('#accounts article');
  for(let a of allUsers){a.hidden=!a.dataset.query.includes(v('findUser').toLowerCase())||!!v('whichUser')&&!a.dataset.roles.split('|').includes(v('whichUser'));if(!a.hidden)n++}
@@ -557,8 +633,8 @@ const testAddress='g.roussel@char76.fr';
 let testClient,letters=[];
 const recipients={submit:'Responsable arbitrage',table:'Table de marque',validated:'Trésorier',request:'Trésorier',approve:'Arbitre',reject:'Arbitre',pay:'Arbitre'};
 function queueTest(action,items,list){
- const due=list.filter(x=>x.state==='Validé').map(x=>({id:x.id,day:x.data.day,kind:x.data.kind,cat:x.data.cat,price:x.price}));
- let entry=structuredClone({action,items,due,held:blocked15.includes(items[0].owner_id),dest:testAddress,cc:null,id:letters.length+1});
+ const due=list.filter(x=>x.state==='Validé'&&season(x)===season(items[0])).map(x=>({id:x.id,day:x.data.day,kind:x.data.kind,cat:x.data.cat,price:x.price}));
+ let entry=structuredClone({action,items,due,closed:season(items[0])<season22,held:season(items[0])===season22&&blocked15.includes(items[0].owner_id),dest:testAddress,cc:null,id:letters.length+1});
  letters.push(entry);
  $('testCount').textContent='Mails · '+letters.length;
  const el=document.createElement('details');$('letters').prepend(el);
@@ -623,7 +699,7 @@ function launchDemo(){
    const x=list.find(x=>x.id===p.id&&x.state==='En attente');if(!x)throw Error('Dossier déjà traité');
    Object.assign(x,{state:op==='reject'?'Refusé':'Validé',payer:op==='approve'?'Club':null,charge_category:p.charge_category,treasury_note:p.treasury_note,reason:p.reason,reviewed:now()});queueTest(op,[x],list);if(op==='approve')queueTest('validated',[x],list);return true
   }
-  if(op==='request'&&role==='Arbitre'){let group=list.filter(x=>x.state==='Validé'&&!x.requested);for(const x of group)x.requested=now();if(group.length)queueTest('request',group,list);return true}
+  if(op==='request'&&role==='Arbitre'){let group=list.filter(x=>x.state==='Validé'&&season(x)===season22&&!x.requested);for(const x of group)x.requested=now();if(group.length)queueTest('request',group,list);return true}
   if(op==='pay'&&role==='Trésorier'){
    const lot=list.filter(x=>p.ids.includes(x.id)&&x.state==='Validé');
    if(!lot.length||lot.length!==p.ids.length||sum(lot)!==p.total)throw Error('Sélection invalide');
@@ -691,12 +767,15 @@ function mailModel(m, names) {
         if (r.treasury_note) add("Message \u2022 " + r.id.slice(0, 8), r.treasury_note);
       }
       for (const r of m.due) add(date(r.day) + " \u2022 " + r.id.slice(0, 8), r.cat + " " + r.kind + " \u2022 " + euros(r.price));
-      if (!locked) notes.push("V\xE9rifiez le solde dans l\u2019application avant paiement. Plusieurs lignes peuvent \xEAtre r\xE9gl\xE9es ensemble.");
+      if (m.closed) notes.push("Saison clôturée. Confirmez uniquement la déduction sur la licence suivante.");else if (!locked) notes.push("V\xE9rifiez le solde dans l\u2019application avant paiement. Plusieurs lignes peuvent \xEAtre r\xE9gl\xE9es ensemble.");
     }
   }
   const warning = locked ? "Paiement suspendu \xE0 la demande de l\u2019arbitre. Aucun r\xE8glement \xE0 effectuer." : a === "approve" && m.held ? "Votre cagnotte reste bloqu\xE9e jusqu\u2019\xE0 votre demande de paiement." : "";
   const amount = a === "table" ? "" : finance ? sum18(m.due) : sum18(m.items);
-  const label = finance ? locked ? "Solde conserv\xE9 \u2022 toutes saisons" : "Reste \xE0 payer \u2022 toutes saisons" : a === "pay" ? "R\xE8glement enregistr\xE9" : a === "reject" ? "Montant d\xE9pos\xE9" : "Indemnit\xE9";
+  const year22=Number(d.day.slice(0,4))-(Number(d.day.slice(5,7))<7?1:0)
+ const seasonText=year22+'–'+(year22+1)
+ if(a==='pay'&&(x.paid_mode||x.payment?.mode)==='Licence')notes.push('Déduction enregistrée sur la licence '+(year22+1)+'–'+(year22+2)+'. Aucun virement associé.')
+ const label=finance?((m.closed?'Réservé à la licence suivante':locked?'Solde conservé':'Reste à payer')+' • '+seasonText): a === "pay" ? "R\xE8glement enregistr\xE9" : a === "reject" ? "Montant d\xE9pos\xE9" : "Indemnit\xE9";
   const subject = ((locked ? "[PAIEMENT BLOQU\xC9] " : "") + title + " \u2022 " + (["table", "submit"].includes(a) ? fixture : [who || date(d.day), sum18(m.items)].join(" \u2022 "))).replace(/[\r\n]/g, " ");
   return { subject, title, intro, button, rows, notes, warning, label, amount };
 }

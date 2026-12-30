@@ -291,6 +291,7 @@ async function poll30(){
  polling30=true;
  try{
  const {data,error}=await api.rpc('feed30',{});if(error||!data?.rev&&data?.rev!==0)return;
+ if(data.pending36!=null)badge36(data.pending36);
  const nav34=document.querySelector('[data-tab=planning34]');
  if(nav34&&data.issues!=null){nav34.textContent='Planning et QR'+(data.issues?' ⚠ '+data.issues:'');nav34.title='Absences et signalements à vérifier'}
  const changed=rev30!==null&&rev30!==data.rev;
@@ -430,8 +431,38 @@ function calendar23(){
  input.oninput=()=>{query23=input.value;selected23=selected23.slice(0,7)+'-00';paint()};paint()
 }
 
+let incoming36=new URLSearchParams(location.search).get('demandes')==='1';
+function badge36(count){
+ const tab=document.querySelector('#nav [data-tab=admin]');
+ if(!tab||role!=='Admin'||simulation)return;
+ tab.querySelector('.badge36')?.remove();
+ if(count)html(tab,'span',String(count)).className='badge36';
+ $('pending').textContent='Demandes en attente · '+count;
+}
+function open36(){
+ if(role!=='Admin')return;
+ show('admin');$('users33').open=true;$('findUser').value='';$('whichUser').value='Non activé';filterUsers();
+ $('pending').scrollIntoView({block:'start'});$('pending').focus({preventScroll:true})
+}
+function alert36(state,initial){
+ if(simulation||role!=='Admin')return;
+ const pending=(state.users||[]).filter(u=>u.profil==='Non activé'),n=pending.length;
+ badge36(n);
+ if(incoming36){
+ incoming36=false;history.replaceState(null,'',location.pathname);open36();return
+ }
+ if(!initial||!n)return;
+ const dialog=document.createElement('dialog');dialog.id='requests36';document.body.append(dialog);
+ html(dialog,'h2',n===1?'Une inscription en attente':n+' inscriptions en attente');
+ const verified=pending.filter(u=>u.confirmed).length;
+ html(dialog,'p',verified===n?'Vérifie les identités avant d’attribuer les profils.':verified+' sur '+n+' avec une adresse e-mail confirmée.');
+ button(dialog,'Voir les demandes',()=>{dialog.close();open36()},'');
+ button(dialog,'Plus tard',()=>dialog.close());
+ dialog.onclose=()=>dialog.remove();dialog.showModal()
+}
 async function load(initial=false,next=role){
  let state=await rpc('read',next?{_active:next}:{});
+ if(incoming36&&initial&&!simulation&&state.role!=='Admin'&&state.roles?.includes('Admin'))state=await rpc('read',{_active:'Admin'});
  if(state.version!==10)throw Error('Exécute le script 10_tresorerie.sql dans Supabase.');
  if(!state.v19&&!simulation)throw Error('Exécute 19_admin.sql dans Supabase.');
  if(!state.v16)throw Error('Exécute 16_identite.sql dans Supabase après la migration V15.');
@@ -473,6 +504,10 @@ async function load(initial=false,next=role){
  $('personalForm').closest('article').hidden=role==='Table';
  button($('nav'),role==='Table'?'Mon compte':'Ma fiche',()=>show('personal'),'').dataset.tab='personal';
  button($('nav'),'Actualiser',()=>run(()=>page==='statistics'?openStats():load()),'');
+ if(role==='Admin'&&!simulation){
+ const tab=document.querySelector('#nav [data-tab=admin]');
+ tab.onclick=ev=>{if(ev.target.closest('.badge36'))run(async()=>{await load();open36()});else show('admin')}
+ }
  if(role==='Table'){calendar23();show('calendar');return}
  if(!initial&&page==='calendar'){calendar23();root='calendar'}
  const filterBefore=v('filter');const manager=role==='Admin';
@@ -490,7 +525,7 @@ async function load(initial=false,next=role){
  if(role==='Arbitre'&&initial)resetForm();
  let selected=v('season');$('season').replaceChildren(new Option('Toutes saisons',''));for(let s of [...new Set(rows.map(season))].sort().reverse())$('season').add(new Option(s,s,false,s===selected));
  if(!manager)dashboard();historyList()}
- show(manager&&!initial&&page==='home'?'home':root)
+ show(manager&&!initial&&page==='home'?'home':root);alert36(state,initial)
 }
 function next22(y){const a=Number(y.slice(0,4))+1;return a+'–'+(a+1)}
 function dashboard(){
@@ -774,7 +809,7 @@ function admin(state){
  if(!cfg[key])row.className='warn';
  }
  for(let k of ['seuil','delai'])$(k).value=cfg[k]??'';
- $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({schedule30:'Changement de match',away29:'Alerte indisponibilité',cancel29:'Annulation de convocation',call28:'Convocation',invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['schedule30','away29','cancel29','call28','invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
+ $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({request36:'Nouvelle inscription',accept36:'Inscription validée',decline36:'Inscription refusée',schedule30:'Changement de match',away29:'Alerte indisponibilité',cancel29:'Annulation de convocation',call28:'Convocation',invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['schedule30','away29','cancel29','call28','invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
  $('accounts').replaceChildren();
  let users=state.users||[],waiting=u=>u.profil==='Non activé';
@@ -784,7 +819,7 @@ function admin(state){
  warning.hidden=countRefs>=2;
  warning.textContent=warning.hidden?'':(countRefs===0?'Aucun responsable arbitrage actif.':'Un seul responsable arbitrage actif.')+' Attribue le profil « Responsable arbitrage » à au moins deux comptes distincts. Personne ne peut valider sa propre feuille d’indemnité, même en profil Admin.';
  $('pending').textContent='Demandes en attente · '+users.filter(waiting).length;
- $('pending').onclick=()=>{const wasOpen=$('users33').open;$('users33').open=true;$('findUser').value='';$('whichUser').value=wasOpen&&v('whichUser')==='Non activé'?'':'Non activé';filterUsers()};
+ $('pending').onclick=()=>{if(!simulation&&Number($('pending').textContent.split('·').pop())!==users.filter(waiting).length){run(async()=>{await load();open36()});return}const wasOpen=$('users33').open;$('users33').open=true;$('findUser').value='';$('whichUser').value=wasOpen&&v('whichUser')==='Non activé'?'':'Non activé';filterUsers()};
  for(let u of users.sort((a,b)=>Number(waiting(b))-Number(waiting(a)))){
  let own=u.email===user.email,l=html($('accounts'),'article','<b>'+esc([u.first,u.last,u.lic].filter(Boolean).join(' ')||'Identité à compléter')+'</b><br><b>'+esc(u.email)+'</b><small>'+esc(u.roles.length?u.roles.map(roleLabel).join(' · '):roleLabel(u.profil))+'</small>');
  l.dataset.roles=u.roles.length?u.roles.join('|'):u.profil;
@@ -1131,7 +1166,7 @@ async function guest32(){
  if(locked)return;locked=true;root.textContent='Vérification…';
  try{
  const {error,data}=await db.rpc('tournament32',{ticket,sheet});if(error||!data)throw Error();
- root.replaceChildren();html(root,'h2','V35 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
+ root.replaceChildren();html(root,'h2','V36 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
  for(const x of data.list||[]){
  const card=html(root,'article','<strong>'+esc(x.name)+' · '+esc(x.hour)+'</strong>');
  if(x.paid)html(card,'p','✓ Payé · '+esc(stamp(x.paid)));
@@ -1311,7 +1346,7 @@ async function guest34(){
  const expanded=root.querySelector('details')?.open;
  prev=sig;root.replaceChildren();
  const g={...data.game,...data};
- html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V35 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
+ html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V36 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
  if(!g.active)html(root,'p','Consultation seule avant le jour de la rencontre.');
  if(change34.status)feedback='Déclaration enregistrée.';
  if(feedback)html(root,'p',esc(feedback));

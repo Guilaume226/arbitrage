@@ -315,12 +315,23 @@ async function poll30(){
 setInterval(()=>poll30().catch(()=>{}),30000);
 document.addEventListener('visibilitychange',()=>poll30().catch(()=>{}));
 
+let super35=false,bin35=[];
+async function calendarAction35(op,p){
+ await rpc(op,p);
+ const fresh=await rpc('read');
+ if(role!==fresh.role)return;
+ setFixtures30(fresh);calendar23();
+ return op==='archive35'?'Événement retiré de tous les calendriers.':'Événement restauré.'
+}
 function setFixtures30(state){
- fixtures23=role==='Arbitre'?state.rows.filter(x=>x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
+ super35=!!(state.v35&&state.superAdmin&&role==='Admin'&&!simulation);
+ bin35=super35?state.bin35||[]:[];
+ fixtures23=role==='Arbitre'?state.rows.filter(x=>!x.excluded35&&x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
 
  for(const g of state.upcoming34||[])if(!fixtures23.some(x=>x.gid===g.gid)&&!state.calls?.some(x=>x.gid===g.gid))fixtures23.push({...g,first:'À désigner'});
  for(const g of state.calls||[]){
- const filed=fixtures23.find(x=>!x.called&&['day','hour','teams','place','cat','first','last'].every(k=>x[k]===g[k]));
+ if(g.excluded35)continue;
+ const filed=fixtures23.find(x=>!x.called&&x.gid===g.gid&&['day','hour','teams','place','cat','first','last'].every(k=>x[k]===g[k]));
  if(filed)filed.called=true;else fixtures23.push(g)
  }
 }
@@ -333,6 +344,13 @@ function calendar23(){
  panel.querySelector('small').textContent='Tes convocations et tes feuilles d’indemnité déposées, hors refus et corbeille.';
  panel.querySelector('input').placeholder='Équipe, lieu ou catégorie';
  }
+ if(super35&&bin35.length){
+ const bin=html(root,'details','<summary>Corbeille du calendrier · '+bin35.length+'</summary>');
+ for(const entry of bin35){
+ const row=html(bin,'article',esc(game27({...entry,day:entry.day35})));
+ button(row,'Restaurer dans le calendrier',()=>run(()=>calendarAction35('restore35',{batch:entry.batch})))
+ }
+ }
  const input=panel.querySelector('input'),bar=panel.querySelector('.month23'),grid=panel.querySelector('.days23'),list=panel.querySelector('.list23');
  input.value=query23;
  const fold=t=>t.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
@@ -343,7 +361,8 @@ function calendar23(){
  for(const x of fixtures23){
  if(!x.day?.startsWith(month))continue;
  const key=x.gid||JSON.stringify([x.day,x.hour,x.cat,x.kind,x.place,x.teams].map(v=>fold(v||'')));
- if(!groups.has(key))groups.set(key,{...x,refs:[],pieces31:[]});
+ if(!groups.has(key))groups.set(key,{...x,refs:[],pieces31:[],fees35:[]});
+ if(x.fid35)groups.get(key).fees35.push(x.fid35);
  if(role==='Table')for(const path of x.docs31||[])groups.get(key).pieces31.push({path,who:[x.first,x.last].filter(Boolean).join(' ')})
  groups.get(key).refs.push([x.first,x.last].filter(Boolean).join(' ')||'Nom indisponible')
  }
@@ -372,6 +391,11 @@ function calendar23(){
  html(item,'b',esc(x.teams));html(item,'div',esc(x.place+(x.score?' · '+x.score:'')));
  if(role==='Arbitre')html(item,'p',x.status24==='Convoqué'?'<b>Convocation confirmée</b>':'<b>Ma feuille d’indemnité</b> · '+esc(x.status24));
  else html(item,'p','<b>'+ (x.refs.length>1?'Arbitres':'Arbitre')+'</b> · '+esc(x.refs.join(', ')))
+ if(super35&&(x.gid||x.fees35.length)){
+ button(item,'Supprimer du calendrier',()=>{
+ if(confirm('Retirer cette rencontre de tous les calendriers ?\n\n'+game27(x)+'\n'+x.refs.join(', ')+'\n\nLes convocations, les accès QR, le planning et les feuilles restent actifs. Aucun mail ne sera envoyé. Restauration possible dans la corbeille du calendrier.'))run(()=>calendarAction35('archive35',x.gid?{gid:x.gid}:{fees:x.fees35}))
+ },'bad')
+ }
  if(role==='Table'){
  const docs=x.pieces31;
  if(!docs.length)html(item,'small',x.kind==='Plateau'?'Plateau · aucune pièce déposée.':'Aucune pièce déposée pour cette rencontre.');
@@ -1107,7 +1131,7 @@ async function guest32(){
  if(locked)return;locked=true;root.textContent='Vérification…';
  try{
  const {error,data}=await db.rpc('tournament32',{ticket,sheet});if(error||!data)throw Error();
- root.replaceChildren();html(root,'h2','V34.1 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
+ root.replaceChildren();html(root,'h2','V35 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
  for(const x of data.list||[]){
  const card=html(root,'article','<strong>'+esc(x.name)+' · '+esc(x.hour)+'</strong>');
  if(x.paid)html(card,'p','✓ Payé · '+esc(stamp(x.paid)));
@@ -1287,7 +1311,7 @@ async function guest34(){
  const expanded=root.querySelector('details')?.open;
  prev=sig;root.replaceChildren();
  const g={...data.game,...data};
- html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V34.1 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
+ html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V35 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
  if(!g.active)html(root,'p','Consultation seule avant le jour de la rencontre.');
  if(change34.status)feedback='Déclaration enregistrée.';
  if(feedback)html(root,'p',esc(feedback));

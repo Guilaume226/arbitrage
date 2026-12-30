@@ -195,7 +195,7 @@ const statMatch=r=>['Amical','Championnat','3vs3'].includes(r.kind);
 function metrics15(list){
  const ok=list.filter(r=>['Payé','Validé'].includes(r.state)),done=ok.concat(list.filter(r=>r.state==='Hors cagnotte')),due=ok.filter(r=>r.state==='Validé');
  const cost=a=>a.reduce((n,r)=>n+Math.round(r.price*100),0)/100;
- return {cost:cost(ok),paid:cost(ok.filter(r=>r.state==='Payé')),due:cost(due),locked:cost(due.filter(r=>r.held)),free:cost(due.filter(r=>!r.held)),charge:cost(ok.filter(r=>r.charge)),count:done.length,matches:done.filter(statMatch).length,plateaux:done.filter(r=>r.kind==='Plateau').length,tournaments:done.filter(r=>r.kind==='Tournoi').length,refs:new Set(done.map(r=>r.owner_id)).size,waiting:list.filter(r=>r.state==='En attente').length,rejected:list.filter(r=>r.state==='Refusé').length}
+ return {cost:cost(ok.filter(r=>r.route!=='via'&&!r.charge)),paid:cost(ok.filter(r=>r.state==='Payé')),due:cost(due),locked:cost(due.filter(r=>r.held)),free:cost(due.filter(r=>!r.held)),charge:cost(ok.filter(r=>r.charge)),count:done.length,matches:done.filter(statMatch).length,plateaux:done.filter(r=>r.kind==='Plateau').length,tournaments:done.filter(r=>r.kind==='Tournoi').length,refs:new Set(done.map(r=>r.owner_id)).size,waiting:list.filter(r=>r.state==='En attente').length,rejected:list.filter(r=>r.state==='Refusé').length}
 }
 function statGroups(list,key){
  const groups=new Map();
@@ -230,7 +230,12 @@ async function openStats(){
   const list=result.filter(r=>(!f.period||r.day.slice(0,4)===f.period||statSeason(r.day)===f.period)&&['cat','kind','owner_id'].every(k=>!f[k]||r[k]===f[k]));
   if(!list.length){html(body,'article','Aucun arbitrage sur cette sélection.');return}
   const m=metrics15(list);
-  html(body,'div','<div class="hero"><div>Coût pour le club</div><strong>'+money(m.cost)+'</strong><small>Indemnités validées et payées, dont '+money(m.charge)+' imputés aux catégories</small></div>');
+  const approved=list.filter(x=>['Payé','Validé','Hors cagnotte'].includes(x.state));
+  const sum34=fn=>approved.filter(fn).reduce((n,x)=>n+Math.round(x.price*100),0)/100;
+  const via=sum34(x=>x.route==='via'),received=sum34(x=>x.route==='via'&&x.received);
+  html(body,'article','<h2>Financement des catégories</h2><p>Direct · '+money(sum34(x=>x.state==='Hors cagnotte'))+' dont confirmé · '+money(sum34(x=>x.directpaid))+'</p><p>Via le club · '+money(via)+'<br>Reçu · '+money(received)+'<br>À recevoir · '+money(via-received)+'</p>');
+
+  html(body,'div','<div class="hero"><div>Coût pour le club</div><strong>'+money(m.cost)+'</strong><small>Hors financements des catégories · '+money(m.charge)+' imputés aux catégories sur budget interne</small></div>');
   const cards=html(body,'div','');cards.className='tiles15';
   for(const [title,value] of [['Déjà payé',money(m.paid)],['Reste dû',money(m.due)],['Dont bloqué',money(m.locked)],['Payable maintenant',money(m.free)],['Arbitres actifs',m.refs],['Arbitrages',m.count],['Matchs arbitrés',m.matches],['Plateaux',m.plateaux],['Tournois',m.tournaments],['En attente',m.waiting],['Refusés',m.rejected],['Coût moyen¹',money(m.cost/Math.max(1,list.filter(r=>['Payé','Validé'].includes(r.state)).length))]])html(cards,'div','<small>'+title+'</small><b>'+value+'</b>');
   html(body,'p','Un arbitrage correspond à une fiche validée, payée ou hors cagnotte. Un match à deux arbitres compte deux arbitrages. ¹ Par indemnité à la charge du club.');
@@ -257,17 +262,17 @@ function manage30(box,x){
  f.elements.day.value=x.game.day;f.elements.hour.value=x.game.hour;
  function apply(cancel){const p={gid:x.gid,before:x.game,day:f.elements.day.value,hour:f.elements.hour.value};
  if(!confirm((cancel?'Annuler définitivement cette rencontre ?':'Déplacer le match au '+date(p.day)+' à '+p.hour+' ?')+' Les arbitres convoqués seront prévenus.'))return;
- run(async()=>{await rpc(cancel?'cancel30':'move30',p);await load();show('scout');await track27();return 'Calendrier actualisé. Notifications enregistrées.'})}
+ run(async()=>{await rpc(cancel?'cancel30':'move30',p);const here=page==='planning34';await load();if(here)await planning34(x.gid);else{show('scout');await track27()}return 'Calendrier actualisé. Notifications enregistrées.'})}
  f.onsubmit=e=>{e.preventDefault();apply(false)};button(wrap,'Annuler le match',()=>apply(true),'bad')
 }
 function link30(g){
- draft30=g||null;
+ draft30=g||null;$('kind').disabled=false;$('paid34').checked=false;$('suggest34').replaceChildren();
  for(const k of ['day','hour','place','teams','cat']){
  const el=$(k);if(g)el.value=g[k];el.readOnly=!!g
  }
  if(g){
  adapt26();category();$('cat').disabled=true;
- $('kind').value='';$('kind').required=true;sync()
+ $('kind').value=g.plan?.type34||g.type34||'';$('kind').required=true;sync()
  }else $('cat').disabled=false;
 }
 function drafts30(list){
@@ -279,13 +284,15 @@ function drafts30(list){
 }
 function open30(g){
  if(!readyForFee())return;
- resetForm();$('link30').value=g.gid;link30(g);show('newfee');notice('Choisis le type de rencontre, puis complète la feuille avant envoi.')
+ resetForm();$('link30').value=g.gid;link30(g);show('newfee');notice(g.plan?.type34?'Vérifie les informations et complète ta feuille d’indemnité.':'Choisis le type de rencontre, puis complète la feuille d’indemnité avant envoi.')
 }
 async function poll30(){
  if(!api||!user||!role||busy||simulation||document.hidden||polling30||$('alert30').open)return;
  polling30=true;
  try{
  const {data,error}=await api.rpc('feed30',{});if(error||!data?.rev&&data?.rev!==0)return;
+ const nav34=document.querySelector('[data-tab=planning34]');
+ if(nav34&&data.issues!=null){nav34.textContent='Planning et QR'+(data.issues?' ⚠ '+data.issues:'');nav34.title='Absences et signalements à vérifier'}
  const changed=rev30!==null&&rev30!==data.rev;
  if(changed&&['home','calendar'].includes(page)&&!busy){
  const updated=await rpc('read');if(updated.role!==role)return;
@@ -311,6 +318,7 @@ document.addEventListener('visibilitychange',()=>poll30().catch(()=>{}));
 function setFixtures30(state){
  fixtures23=role==='Arbitre'?state.rows.filter(x=>x.owner_id===user.id&&!['Refusé','Supprimé'].includes(x.state)).map(x=>({...x.data,status24:x.state})):state.fixtures||(simulation?rows.filter(x=>!['Refusé','Supprimé'].includes(x.state)).map(x=>x.data):[]);
 
+ for(const g of state.upcoming34||[])if(!fixtures23.some(x=>x.gid===g.gid)&&!state.calls?.some(x=>x.gid===g.gid))fixtures23.push({...g,first:'À désigner'});
  for(const g of state.calls||[]){
  const filed=fixtures23.find(x=>!x.called&&['day','hour','teams','place','cat','first','last'].every(k=>x[k]===g[k]));
  if(filed)filed.called=true;else fixtures23.push(g)
@@ -319,10 +327,10 @@ function setFixtures30(state){
 let fixtures23=[],selected23=today(),query23='';
 function calendar23(){
  const root=$('calendar');root.replaceChildren();
- const panel=html(root,'article','<h2>Calendrier des rencontres</h2><small>Convocations et feuilles déposées, hors refus et corbeille. Les arbitres sont regroupés par rencontre.</small><label>Rechercher dans le mois<input type="search" placeholder="Arbitre, équipe, lieu ou catégorie"></label><div class="month23"></div><div class="days23"></div><div class="list23"></div>');
+ const panel=html(root,'article','<h2>Calendrier des rencontres</h2><small>Convocations et feuilles d’indemnité déposées, hors refus et corbeille. Les arbitres sont regroupés par rencontre.</small><label>Rechercher dans le mois<input type="search" placeholder="Arbitre, équipe, lieu ou catégorie"></label><div class="month23"></div><div class="days23"></div><div class="list23"></div>');
  if(role==='Arbitre'){
  panel.querySelector('h2').textContent='Mes arbitrages';
- panel.querySelector('small').textContent='Tes convocations et tes feuilles déposées, hors refus et corbeille.';
+ panel.querySelector('small').textContent='Tes convocations et tes feuilles d’indemnité déposées, hors refus et corbeille.';
  panel.querySelector('input').placeholder='Équipe, lieu ou catégorie';
  }
  const input=panel.querySelector('input'),bar=panel.querySelector('.month23'),grid=panel.querySelector('.days23'),list=panel.querySelector('.list23');
@@ -362,7 +370,7 @@ function calendar23(){
  const item=html(list,'div','');item.className='game23';
  html(item,'small',esc(date(x.day)+' · '+x.hour+' · '+x.cat+' · '+x.kind));
  html(item,'b',esc(x.teams));html(item,'div',esc(x.place+(x.score?' · '+x.score:'')));
- if(role==='Arbitre')html(item,'p',x.status24==='Convoqué'?'<b>Convocation confirmée</b>':'<b>Ma feuille</b> · '+esc(x.status24));
+ if(role==='Arbitre')html(item,'p',x.status24==='Convoqué'?'<b>Convocation confirmée</b>':'<b>Ma feuille d’indemnité</b> · '+esc(x.status24));
  else html(item,'p','<b>'+ (x.refs.length>1?'Arbitres':'Arbitre')+'</b> · '+esc(x.refs.join(', ')))
  if(role==='Table'){
  const docs=x.pieces31;
@@ -409,7 +417,7 @@ async function load(initial=false,next=role){
  if(!simulation&&!state.v28)throw Error('Exécute 28_depuis_V24.sql dans Supabase.');
  if(!simulation&&!state.v27)throw Error('Exécute 27_depuis_V24.sql dans Supabase.');
  if(!simulation&&!state.v26)throw Error('Exécute 26_arbitres.sql dans Supabase.');
- if(!simulation&&!state.v23)throw Error('Exécute 23_profils_calendrier.sql dans Supabase.');
+ if(!simulation&&!state.v34)throw Error('Exécute 34_tournois.sql dans Supabase.');if(!simulation&&!state.v23)throw Error('Exécute 23_profils_calendrier.sql dans Supabase.');
  if(!simulation&&!state.v22)throw Error('Exécute 22_saison.sql dans Supabase.');
  season22=state.sy?state.sy+'–'+(state.sy+1):statSeason(today());
  held15=!!state.held;blocked15=state.blocked||[];statsData=[];$('statistics').replaceChildren();if(initial)statsFilters={};
@@ -418,8 +426,10 @@ async function load(initial=false,next=role){
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
 ({role,cfg,rows}=state);rates=cfg.rates||{};
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
- $('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
+ $('planning34').replaceChildren();$('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  setFixtures30(state);away28(state);
+ if(!simulation&&['Admin','Responsable'].includes(role))button($('nav'),'Planning et QR',()=>run(()=>planning34()),'').dataset.tab='planning34';
+
  setTimeout(()=>poll30().catch(()=>{}),350);
  $('calendar').replaceChildren();if(initial){selected23=today();query23=''}
  if(role!=='Table')button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
@@ -443,13 +453,13 @@ async function load(initial=false,next=role){
  if(!initial&&page==='calendar'){calendar23();root='calendar'}
  const filterBefore=v('filter');const manager=role==='Admin';
  $('filter').querySelectorAll('[data-admin]').forEach(o=>o.remove());
- $('historyTitle').textContent=manager?'Toutes les feuilles':'Historique';
+ $('historyTitle').textContent=manager?'Toutes les feuilles d’indemnité':'Historique des feuilles d’indemnité';
  if(manager){
  admin(state);
  for(const [text,key] of [['En cours','open'],['Corbeille','Supprimé']]){
  const o=new Option(text,key);o.dataset.admin='1';$('filter').add(o)}
  $('filter').value=initial?'open':filterBefore;
- button($('nav'),'Feuilles · '+rows.filter(inProgress).length,()=>show('home'),'').dataset.tab='home';
+ button($('nav'),'Feuilles d’indemnité · '+rows.filter(inProgress).length,()=>show('home'),'').dataset.tab='home';
  $('balance').replaceChildren();$('groups').replaceChildren();
  }
  {
@@ -511,8 +521,8 @@ function manageFee(x,op){
  const action={trash:'Supprimer',restore:'Restaurer en attente',reopen:'Remettre en attente'}[op];
  const reason=prompt(action+' • motif obligatoire pour le journal (300 caractères maximum)')?.trim();
  if(!reason)return;
- const note=op==='trash'?'La feuille ira dans la corbeille et sera exclue des soldes et statistiques.':'La feuille devra être validée à nouveau.';
- if(confirm(action+' la feuille de '+nameOf(x)+' du '+date(x.data.day)+' • '+money(x.price)+' ?\n'+note+'\nLes mails déjà envoyés restent valables dans les boîtes de réception. Préviens les personnes concernées.'))change(op,{id:x.id,expected:x.state,reason},op==='trash'?'Feuille déplacée dans la corbeille.':'Feuille en attente de validation.')
+ const note=op==='trash'?'La feuille d’indemnité ira dans la corbeille et sera exclue des soldes et statistiques.':'La feuille d’indemnité devra être validée à nouveau.';
+ if(confirm(action+' la feuille d’indemnité de '+nameOf(x)+' du '+date(x.data.day)+' • '+money(x.price)+' ?\n'+note+'\nLes mails déjà envoyés restent valables dans les boîtes de réception. Préviens les personnes concernées.'))change(op,{id:x.id,expected:x.state,reason},op==='trash'?'Feuille d’indemnité déplacée dans la corbeille.':'Feuille d’indemnité en attente de validation.')
 }
 function filtered(){return rows.filter(x=>(['catPaid','catDue'].includes(v('filter'))?x.payer==='Catégorie'&&['En attente','Hors cagnotte'].includes(x.state)&&Boolean(x.paid32)===(v('filter')==='catPaid'):v('filter')==='open'?inProgress(x):v('filter')?x.state===v('filter'):x.state!=='Supprimé')&&(!v('season')||season(x)===v('season'))&&[x.id,nameOf(x),x.data.cat,x.data.place,x.data.teams,x.data.kind,x.data.day,x.data.lic].join(' ').toLowerCase().includes(v('search').toLowerCase()))}
 function historyList(){
@@ -523,24 +533,30 @@ function historyList(){
  for(let line of ['Dossier '+x.id.slice(0,8)+' · déposé le '+stamp(x.created),d.hour+' · '+d.place+(d.score?' · '+d.score:''),'Licence '+d.lic+' · '+d.pay,d.note,d.incident?'Rapport d’incident joint':'',x.reason,x.reviewed?'Décision le '+stamp(x.reviewed):'',x.requested?'Paiement demandé le '+stamp(x.requested):'',p?'Réglé le '+date(p.date)+' · '+p.mode+' '+p.ref+' · lot '+p.id.slice(0,8):''])if(line)html(el,'p',esc(line));
  if(x.charge_category&&role!=='Arbitre')html(el,'p',esc('Budget '+d.cat+' · '+money(x.price)+' à déduire. Paiement intégral par le club.'));
  payment32(el,x);
- if(x.payer)html(el,'output',x.payer==='Catégorie'?'Catégorie · aucun règlement du club':'Pris en charge par le club');
+ if(x.route34==='via'){
+ html(el,'p',esc(x.received34?'Fonds reçus le '+stamp(x.received34):'Financement catégorie via le club · fonds à recevoir'));
+ if(role==='Trésorier'&&!x.received34&&['Validé','Payé'].includes(x.state))button(el,'Confirmer les fonds reçus',()=>{if(confirm('Confirmer la réception de '+money(x.price)+' pour cette feuille ?'))change('receipt34',{id:x.id},'Réception enregistrée.')})
+ }
+
+ if(x.payer&&x.route34!=='via')html(el,'output',x.payer==='Catégorie'?'Catégorie · aucun règlement du club':'Pris en charge par le club');
  if(x.treasury_note&&role!=='Arbitre')html(el,'p','<b>Message à la trésorerie</b><br>'+esc(x.treasury_note));
- button(el,'Feuille de frais PDF',()=>pdf([x]));
+ button(el,'Feuille d’indemnité PDF',()=>pdf([x]));
  if(p)button(el,'Récapitulatif du paiement',()=>pdf(rows.filter(y=>y.payment?.id===p.id)));
- for(let path of d.files||[])button(el,({match:'Feuille',roster:'Roster',report:'Rapport'})[path.split('/')[2].split('-')[0]]+' · '+path.split('-').at(-1),()=>run(async()=>{let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;download(data,path.split('/').pop())}));
+ for(let path of d.files||[])button(el,({match:'Feuille de match',roster:'Roster',report:'Rapport'})[path.split('/')[2].split('-')[0]]+' · '+path.split('-').at(-1),()=>run(async()=>{let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;download(data,path.split('/').pop())}));
  if(role==='Admin'){
  if(x.state==='Validé'&&season(x)===season22&&blocked15.includes(x.owner_id))html(el,'p','Cagnotte bloquée par l’arbitre. Seul l’arbitre peut la débloquer.').className='warn';
  if(x.state==='Validé')button(el,'Remettre en attente',()=>manageFee(x,'reopen'));
- if(inProgress(x))button(el,'Supprimer la feuille',()=>manageFee(x,'trash'),'bad');
+ if(inProgress(x))button(el,'Supprimer la feuille d’indemnité',()=>manageFee(x,'trash'),'bad');
  if(x.state==='Supprimé')button(el,'Restaurer en attente',()=>manageFee(x,'restore'));
  }
  if(['Admin','Responsable'].includes(role)&&x.state==='En attente'&&x.owner_id===user.id){
  html(el,'p','Tu as déposé cette fiche avec ce compte. Un autre responsable arbitrage ou admin doit la valider ou la refuser. Changer de profil ne change pas le compte.').className='warn';
  }else if(['Admin','Responsable'].includes(role)&&x.state==='En attente'){
  if(x.payer==='Catégorie'){
- button(el,'Valider hors cagnotte',()=>{if(confirm('Valider cette feuille sans demander de paiement au club ?'))change('approve',{id:x.id},'Feuille validée hors cagnotte.')},'')
+ button(el,'Valider hors cagnotte',()=>{if(confirm('Valider cette feuille d’indemnité sans demander de paiement au club ?'))change('approve',{id:x.id},'Feuille d’indemnité validée hors cagnotte.')},'')
  }else{
  const charge=html(el,'label','<input type=checkbox>À déduire du budget '+esc(d.cat)).firstElementChild;
+ if(x.route34==='via')charge.parentElement.hidden=true;
  html(el,'small','Le club verse la totalité à l’arbitre, même si la case est cochée.');
  const note=html(el,'label','Message au trésorier (facultatif)<textarea rows=2 maxlength=600 placeholder="Ex. Imputer au budget du tournoi"></textarea>').firstElementChild;
  html(el,'small','Visible du responsable arbitrage et du trésorier, ainsi que de l’admin en copie du mail.');
@@ -553,7 +569,7 @@ for(let k of ['filter','season','search'])$(k).oninput=historyList;
 function download(blob,name){let link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
 $('csv').onclick=()=>{
  let lines=[['Dossier','Arbitre','Licence','Date','Type','Catégorie','Lieu','Affiche','Résultat','Montant EUR','Statut','Lot','Règlement','Mode','Référence'],...filtered().map(x=>[x.id,nameOf(x),x.data.lic,date(x.data.day),x.data.kind,x.data.cat,x.data.place,x.data.teams,x.data.score,x.price.toFixed(2).replace('.',','),x.state,x.payment?.id,x.payment?.date,x.payment?.mode,x.payment?.ref])];
- lines[0].push('Payeur','Règlement catégorie déclaré le','Déclaré par');filtered().forEach((x,i)=>lines[i+1].push(x.payer||'',x.paid32?stamp(x.paid32):'',x.via32||''))
+ lines[0].push('Circuit','Fonds catégorie reçus le');filtered().forEach((x,i)=>lines[i+1].push(routes34[x.route34]||'',x.received34?stamp(x.received34):''));lines[0].push('Payeur','Règlement catégorie déclaré le','Déclaré par');filtered().forEach((x,i)=>lines[i+1].push(x.payer||'',x.paid32?stamp(x.paid32):'',x.via32||''))
  if(role!=='Arbitre'){lines[0].push('Budget à imputer','À déduire EUR','Message trésorerie');filtered().forEach((x,i)=>lines[i+1].push(x.charge_category?x.data.cat:'',x.charge_category?money(x.price).replace(' €',''):'',x.treasury_note||''))}
  download(new Blob(['\ufeff'+lines.map(l=>l.map(a=>'"'+String(a??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(';')).join('\r\n')],{type:'text/csv'}),'Arbitrage.csv')};
 const photos14={match:[],roster:[],report:[]};
@@ -601,13 +617,13 @@ for(const k of Object.keys(photos14)){
 }
 $('sheet').addEventListener('reset',resetPhotos)
 
-function category(){let s=$('kind'),old=s.value;s.replaceChildren();types.forEach((t,i)=>{if(i>=3||rates[v('cat')][i]!=null)s.add(new Option(t,t,false,t===old))});sync()}
+function category(){let s=$('kind'),old=s.value;s.replaceChildren();types.forEach((t,i)=>{if(i>=3||rates[v('cat')]?.[i]!=null||t===(draft30?.plan?.type34||draft30?.type34))s.add(new Option(t,t,false,t===old))});sync()}
 function required(k,on){$(k).disabled=!on;$(k).required=on&&!(k in photos14)}
-const tour=()=>['Tournoi','3vs3'].includes(v('kind')),amount=()=>tour()?+v('fee'):rates[v('cat')][types.indexOf(v('kind'))];
+const tour=()=>['Tournoi','3vs3'].includes(v('kind')),amount=()=>(draft30?.plan?.rate??draft30?.rate)??(tour()?+v('fee'):rates[v('cat')][types.indexOf(v('kind'))]);
 function sync(){
 let p=v('kind')==='Plateau';$('photos').hidden=p;$('hint').hidden=!p;for(let k of ['match','roster'])required(k,!p);
 $('custom').hidden=!tour();required('fee',tour());$('total').textContent=!v('kind')?'Choisis un type de rencontre':(['Tournoi','Amical'].includes(v('kind'))||/^loisirs?$/i.test(v('cat')))?'Paiement direct par la catégorie · hors cagnotte'+(tour()?'':' · '+money(amount())):tour()?'Montant libre · paiement par le club.':'Indemnité • '+money(amount());
-$('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('keepLabel').hidden=$('bank').hidden=v('pay')!=='Virement';$('iban').required=false;$('iban').disabled=$('bank').hidden}
+form34();$('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('keepLabel').hidden=$('bank').hidden=v('pay')!=='Virement';$('iban').required=false;$('iban').disabled=$('bank').hidden}
 $('cat').onchange=category;for(let k of ['kind','pay','incident'])$(k).onchange=sync;
 const fields=['day','hour','place','teams','rouen','visiteur','note',...profile];
 function resetForm(d){
@@ -616,6 +632,7 @@ function resetForm(d){
  $('day').value=today();fillSheet();
  if(d){for(let k of fields)if(!protectedFields.includes(k))$(k).value=d[k]??'';$('cat').value=d.cat;$('incident').checked=d.incident;$('iban').value=d.iban||''}
  adapt26();category();if(d){$('kind').value=d.kind;sync()}
+ if(!d&&!simulation&&role==='Arbitre')match34().catch(()=>{});
  $('identity').open=!personal.lic||!!d||(v('pay')==='Virement'&&!v('iban'))
 }
 $('sheet').addEventListener('invalid',e=>{if($('identity').contains(e.target))$('identity').open=true},true);
@@ -626,6 +643,10 @@ $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  let id=crypto.randomUUID(),data=Object.fromEntries([...fields,'cat','kind'].map(k=>[k,v(k)])),price=amount();
  if(!!data.rouen!==!!data.visiteur){$(data.rouen?'visiteur':'rouen').focus();throw Error('Renseigne les deux scores ou laisse les deux cases vides.')}
  if(draft30)data.gid=draft30.gid;
+ else if(!simulation){
+ const same=(await rpc('plans34',{day:data.day})).filter(g=>g.day===data.day&&g.cat===data.cat&&g.hour===data.hour);
+ if(same.length&&!confirm('Rencontre possible • '+same.map(game27).join(', ')+' — Continuer avec une déclaration indépendante ? Annule pour rattacher ta feuille.')){await match34();return 'Choisis la rencontre proposée au-dessus du financement.'}
+ }
  data.iban=$('iban').disabled?'':v('iban');data.incident=$('incident').checked;data.files=[];
  if(photoTasks)throw Error('Patiente pendant la préparation des photos.')
  let uploads=[];
@@ -637,7 +658,7 @@ $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(!ext||(ext==='pdf'&&k!=='report')||!file.size||file.size>12582912)throw Error('Fichier invalide. Photo JPEG, PNG, WebP, HEIC ou HEIF, rapport PDF accepté. Maximum 12 Mo.');
  let path=user.id+'/'+id+'/'+k+'-'+(++i)+'.'+ext;uploads.push({file,path});data.files.push(path)}}
  for(let {file,path} of uploads){notice('Dépôt des documents…');let {error}=await api.storage.from('arbitrage').upload(path,file);if(error)throw error}
- await rpc('submit',{id,data,price,remember:$('keep').checked});await load();resetForm()
+ await rpc('submit',{id,data,price,route:v('route34'),paid:$('paid34').checked,remember:$('keep').checked});await load();resetForm()
  },'Dossier enregistré et transmis au responsable arbitrage dans son espace.')};
 function indemnityPDF(PDF,list,test=false){
  const doc=new PDF({unit:'mm',format:'a4',compress:true}),navy='#10263F',teal='#006B5B',mint='#78E3C4',gray='#486079',light='#EFF5F7',white='#FFFFFF'
@@ -695,7 +716,7 @@ function indemnityPDF(PDF,list,test=false){
   row('DATE ET HEURE',day(d.day)+' à '+d.hour,'PATINOIRE OU VILLE',d.place)
   row('ÉQUIPES OU ÉVÉNEMENT',d.teams)
   title('Règlement et suivi')
-  row('MODE DEMANDÉ',d.pay,'IMPUTATION',cat?'Règlement direct par la catégorie':x.charge_category?'Club • budget '+d.cat:'Club')
+  row('MODE DEMANDÉ',d.pay,'IMPUTATION',cat?'Règlement direct par la catégorie':x.route34==='via'?'Catégorie via le club':x.charge_category?'Club • budget '+d.cat:'Club')
 
   row('DÉPÔT',when(x.created),'DÉCISION',when(x.reviewed))
   if(p){row('RÈGLEMENT',day(p.date)+' • '+p.mode,'RÉFÉRENCE',p.ref);row('LOT',p.id)}
@@ -737,7 +758,7 @@ function admin(state){
  const countRefs=users.filter(hasRefRole).length;
  const warning=$('refsWarning');
  warning.hidden=countRefs>=2;
- warning.textContent=warning.hidden?'':(countRefs===0?'Aucun responsable arbitrage actif.':'Un seul responsable arbitrage actif.')+' Attribue le profil « Responsable arbitrage » à au moins deux comptes distincts. Personne ne peut valider sa propre feuille, même en profil Admin.';
+ warning.textContent=warning.hidden?'':(countRefs===0?'Aucun responsable arbitrage actif.':'Un seul responsable arbitrage actif.')+' Attribue le profil « Responsable arbitrage » à au moins deux comptes distincts. Personne ne peut valider sa propre feuille d’indemnité, même en profil Admin.';
  $('pending').textContent='Demandes en attente · '+users.filter(waiting).length;
  $('pending').onclick=()=>{const wasOpen=$('users33').open;$('users33').open=true;$('findUser').value='';$('whichUser').value=wasOpen&&v('whichUser')==='Non activé'?'':'Non activé';filterUsers()};
  for(let u of users.sort((a,b)=>Number(waiting(b))-Number(waiting(a)))){
@@ -759,10 +780,10 @@ function admin(state){
  let roles=[...l.querySelectorAll('input:checked')].map(b=>b.value);
  if(waiting(u)&&!roles.length){alert('Coche au moins un profil.');return}
  const remaining=countRefs-Number(!!hasRefRole(u))+Number(roles.includes('Responsable')&&!!u.confirmed);
- const caution=remaining<2&&(hasRefRole(u)||roles.includes('Responsable'))?'\n\nAttention, après cette modification, '+remaining+' compte(s) sur les 2 recommandés auront le profil « Responsable arbitrage ». La validation de sa propre feuille reste interdite. Continuer ?':'';
+ const caution=remaining<2&&(hasRefRole(u)||roles.includes('Responsable'))?'\n\nAttention, après cette modification, '+remaining+' compte(s) sur les 2 recommandés auront le profil « Responsable arbitrage ». La validation de sa propre feuille d’indemnité reste interdite. Continuer ?':'';
  if(confirm(u.email+' — '+(roles.map(roleLabel).join(', ')||'Suspendre le compte')+' ?'+caution))change('role',{email:u.email,roles,pending:waiting(u)},'Profils enregistrés.')})}
  filterUsers();$('log').replaceChildren();for(const e of state.events||[]){
- const labels={away28:'Indisponibilité déclarée',back28:'Indisponibilité retirée',hold:'Cagnotte bloquée',release:'Cagnotte débloquée',identity:'Fiche personnelle enregistrée',submit:'Feuille déposée',pay:'Paiement enregistré',settings:'Paramètres modifiés',request:'Demande de règlement',approve:'Feuille validée',reject:'Feuille refusée'};
+ const labels={away28:'Indisponibilité déclarée',back28:'Indisponibilité retirée',hold:'Cagnotte bloquée',release:'Cagnotte débloquée',identity:'Fiche personnelle enregistrée',submit:'Feuille d’indemnité déposée',pay:'Paiement enregistré',settings:'Paramètres modifiés',request:'Demande de règlement',approve:'Feuille d’indemnité validée',reject:'Feuille d’indemnité refusée'};
  const action=labels[e.action]||(e.action.startsWith('Accès ')?e.action.replace(/\bTable\b/g,'Référent table de marque').replace(/Responsable(?! arbitrage)/g,'Responsable arbitrage'):e.action);
  const card=html($('log'),'article','<small>'+esc(stamp(e.at)+' • '+(e.auteur||e.email||'Compte supprimé'))+'</small><br><strong>'+esc(action)+'</strong>');
  (e.details||[]).forEach((x,i)=>{
@@ -1056,23 +1077,23 @@ function payment32(el,x){
 function tickets32(root){
  if(simulation||!['Responsable','Admin'].includes(role))return;
  const list=rows.filter(x=>x.payer==='Catégorie'&&x.data.day===paris32()&&['En attente','Hors cagnotte'].includes(x.state));
- const box=html(root,'details','<summary>Accès QR · paiements du jour</summary><p>Choisis les feuilles du tournoi. Chaque nouveau code remplace le précédent pour cette catégorie. Toute personne ayant le code peut confirmer les paiements jusqu’à minuit, heure de Paris.</p>');
- if(!list.length)html(box,'p','Aucune feuille de catégorie pour les rencontres du jour.');
+ const box=html(root,'details','<summary>QR complémentaire · feuilles d’indemnité du jour</summary><p>Coche les feuilles d’indemnité déjà envoyées par les arbitres du tournoi. Chaque nouveau code remplace le précédent pour cette catégorie. Toute personne ayant le code peut confirmer les paiements jusqu’à minuit, heure de Paris.</p>');
+ if(!list.length)html(box,'p','Aucune feuille d’indemnité pour les rencontres du jour.');
  for(const cat of new Set([...Object.keys(rates),...list.map(x=>x.data.cat)])){
  const group=list.filter(x=>x.data.cat===cat);
- const block=html(box,'details','<summary>'+esc(cat)+' · '+group.length+' feuille(s)</summary>');
+ const block=html(box,'details','<summary>'+esc(cat)+' · '+group.length+' feuille(s) d’indemnité</summary>');
  const selected=group.map(x=>[html(block,'label','<input type="checkbox">'+esc(nameOf(x)+' · '+x.data.hour+' · '+x.data.teams+(x.paid32?' · payé':''))).firstElementChild,x.id]);
  const view=html(block,'div','');
- if(group.length)button(block,'Créer le QR code',()=>run(async()=>{
+ if(group.length)button(block,'Créer le QR et le lien',()=>run(async()=>{
  const ids=selected.filter(([c])=>c.checked).map(v=>v[1]);
- if(!ids.length)throw Error('Coche au moins une feuille.');
- if(!confirm('Autoriser la consultation et la confirmation de paiement pour '+ids.length+' feuille(s) ? Le précédent accès pour '+cat+' sera révoqué.'))return;
+ if(!ids.length)throw Error('Coche au moins une feuille d’indemnité.');
+ if(!confirm('Autoriser la consultation et la confirmation de paiement pour '+ids.length+' feuille(s) d’indemnité ? Le précédent accès pour '+cat+' sera révoqué.'))return;
  const ticket=await rpc('qr32',{cat,ids});
- const code=new QR32(-1,0);code.addData(location.origin+location.pathname+'#tournoi32='+ticket);code.make();
+ const code=new QR32(-1,0);const accessURL=location.origin+location.pathname+'#tournoi32='+ticket;code.addData(accessURL);code.make();
  view.replaceChildren();const canvas=document.createElement('canvas'),n=code.getModuleCount();canvas.height=canvas.width=(n+8)*8;
  canvas.style.cssText='display:block;width:100%;max-width:340px;margin:auto';const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#000';
  for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(code.isDark(i,j))ctx.fillRect((j+4)*8,(i+4)*8,8,8);
- view.append(canvas);html(view,'small','Accès privé · '+ids.length+' feuille(s) · expire à minuit');
+ view.append(canvas);share341(view,canvas,accessURL,{cat,day:paris32()});html(view,'small','Accès privé · '+ids.length+' feuille(s) d’indemnité · expire à minuit');
  }),'');
  button(block,'Révoquer l’accès '+cat,()=>{if(confirm('Révoquer les accès du jour pour '+cat+' ?'))run(async()=>{await rpc('stop32',{cat});view.replaceChildren();return 'Accès révoqué.'})},'bad')
  }
@@ -1086,7 +1107,7 @@ async function guest32(){
  if(locked)return;locked=true;root.textContent='Vérification…';
  try{
  const {error,data}=await db.rpc('tournament32',{ticket,sheet});if(error||!data)throw Error();
- root.replaceChildren();html(root,'h2','V33 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
+ root.replaceChildren();html(root,'h2','V34.1 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
  for(const x of data.list||[]){
  const card=html(root,'article','<strong>'+esc(x.name)+' · '+esc(x.hour)+'</strong>');
  if(x.paid)html(card,'p','✓ Payé · '+esc(stamp(x.paid)));
@@ -1098,7 +1119,205 @@ async function guest32(){
  await render()
 }
 
-if(location.hash.startsWith('#tournoi32='))window.addEventListener('DOMContentLoaded',guest32);else if(location.hash.startsWith('#invite27='))reply27();else start().catch(()=>{clearRemembered();loginPanel();notice('Connexion indisponible. Recharge la page.',true)});
+const routes34={direct:'Catégorie · paiement direct',via:'Catégorie · via le club',club:'Club'};
+function options34(k,c){
+ const leisure=/^loisirs?$/i.test(c);
+ return leisure||['Amical','Tournoi'].includes(k)?['direct','via']:k==='3vs3'?['club','direct','via']:['club']
+}
+function fill34(sel,k,c,fixed){
+ const old=sel.value,opts=options34(k,c);
+ sel.replaceChildren(...opts.map(x=>new Option(routes34[x],x)));
+ if(fixed||opts.includes(old))sel.value=fixed||old;
+ sel.disabled=!!fixed||opts.length===1
+}
+function form34(){
+ const g=draft30?.plan||draft30,locked=g?.type34;
+ const sel=$('route34');
+ fill34(sel,v('kind'),v('cat'),locked?g.route:null);
+ $('kind').disabled=!!locked;$('fee').readOnly=!!locked;
+ if(locked&&tour())$('fee').value=g.rate;
+ const direct=sel.value==='direct';
+ $('confirm34').hidden=!direct||!!g?.paid||v('day')>paris32();
+ if($('confirm34').hidden)$('paid34').checked=false;
+ if(v('kind'))$('total').textContent=(g?.paid?'Déjà payé · '+stamp(g.paid):routes34[sel.value])+(tour()&&!locked?'':' · '+money(amount()))
+}
+$('route34').onchange=form34;
+async function match34(){
+ const root=$('suggest34');root.replaceChildren();
+ const day=v('day'),cat=v('cat');if(!day||simulation||draft30||role!=='Arbitre')return;
+ const res=await rpc('plans34',{day});
+ if(day!==v('day')||cat!==v('cat')||draft30||role!=='Arbitre')return;
+ for(const g of res.filter(x=>x.day===day&&x.cat===cat&&!rows.some(r=>r.data.gid===x.gid&&!['Supprimé','Refusé'].includes(r.state)))){
+ button(root,'Rattacher à '+game27(g),()=>{
+ if(!confirm('Reprendre les informations de cette rencontre et son indemnité de '+money(g.rate)+' ?'))return;
+ const sel=$('link30');sel.parentElement.hidden=false;
+ if(![...sel.options].some(o=>o.value===g.gid)){sel.add(new Option(game27(g),g.gid));calls30.push(g)}
+ sel.value=g.gid;g.paid=g.refs?.[0]?.paid;link30(g);root.replaceChildren()
+ })
+ }
+}
+for(const k of ['day','cat'])$(k).addEventListener('change',()=>{setTimeout(()=>{form34();match34().catch(()=>{})},0)});
+function planForm34(root){
+ const block=html(root,'details','<summary>Créer une rencontre sans obligation de convoquer</summary>');
+ const f=html(block,'form','<label>Rencontre ou nom du tournoi<input name=teams maxlength=120 required></label><label>Lieu<input name=place required maxlength=120></label><label>Date<input type=date required name=day></label><label>Heure de Paris<input type=time required name=hour></label><label>Catégorie<select name=cat></select></label><label>Type<select name=kind></select></label><label>Financement<select name=route></select></label><label>Indemnité par arbitre (€) · forfait journée en tournoi<input type=number min=0 max=9999 step=.01 required name=rate></label><button>Inscrire au calendrier</button>');
+ const e=f.elements;e.day.value=e.day.min=paris32();
+ Object.keys(rates).forEach(c=>e.cat.add(new Option(c,c)));
+ function calc(){
+ const k=e.kind.value,c=e.cat.value;fill34(e.route,k,c);
+ e.rate.readOnly=types.indexOf(k)<3;e.rate.value=e.rate.readOnly?rates[c]?.[types.indexOf(k)]??'':''
+ }
+ e.kind.onchange=calc;e.cat.onchange=()=>{e.kind.replaceChildren(...types.filter((t,i)=>i>=3||rates[e.cat.value]?.[i]!=null).map(t=>new Option(t,t)));calc()};e.cat.onchange();
+ f.onsubmit=ev=>{ev.preventDefault();run(async()=>{const id=await rpc('plan34',{...Object.fromEntries(new FormData(f)),route:e.route.value});await load();await planning34(id);return 'Rencontre créée.'})}
+}
+async function planning34(open){
+ const root=$('planning34');show('planning34');root.replaceChildren();
+ const plans=await rpc('plans34');if(page!=='planning34'||!['Responsable','Admin'].includes(role))return;
+ html(root,'h1','Rencontres et règlements');planForm34(root);
+ button(root,'Actualiser le suivi',()=>run(()=>planning34()));
+ const alerts=plans.filter(g=>g.notes?.some(x=>!x.done)||g.refs?.some(x=>x.status==='absent'||(g.expired&&!x.file)||x.amount!=null&&x.amount!==g.rate));
+ if(alerts.length)html(root,'p',alerts.length+' rencontre(s) à vérifier • absence, signalement, montant ou feuille manquante').className='warn';
+ if(!plans.length)html(root,'p','Aucune rencontre créée dans ce planning. Les déclarations libres restent dans le suivi des feuilles d’indemnité.');
+ for(const g of plans.sort((a,b)=>Number(alerts.includes(b))-Number(alerts.includes(a)))){
+ const box=html(root,'details','<summary>'+esc((alerts.includes(g)?'⚠ ':'')+game27(g))+'</summary>');box.open=g.gid===open;
+ html(box,'p',esc(g.type34+' · '+routes34[g.route]+' · '+money(g.rate)+' par arbitre'));
+ const refs=g.refs||[];
+ html(box,'b',refs.length+' arbitre(s) convoqué(s)');
+ for(const x of refs){
+ const label=x.status==='absent'?'Absence signalée':x.status==='present'?'Présent':'';
+ const row=html(box,'article','<b>'+esc(x.name)+'</b><p>'+esc([label,x.paid?'Payé · '+stamp(x.paid)+' · '+x.via:g.route==='direct'?'Paiement à confirmer':'Règlement club',x.file?'Feuille d’indemnité · '+x.file:g.expired?'Feuille d’indemnité manquante':'Feuille d’indemnité non déposée',x.memo].filter(Boolean).join(' • '))+'</p>');
+ if(x.status==='absent'||g.expired&&!x.file)row.className='warn';
+ if(g.day<=paris32()&&g.route==='direct'&&!x.paid&&x.status!=='absent')button(row,'Confirmer le paiement',()=>{if(confirm('Confirmer le règlement intégral de '+money(g.rate)+' à '+x.name+' ?'))run(async()=>{await rpc('confirm34',{gid:g.gid,iid:x.iid});await load();await planning34(g.gid)})})
+ }
+ for(const x of g.notes||[]){
+ const row=html(box,'article','<b>Arbitrage imprévu · '+esc(x.person)+'</b><p>'+esc([x.paid?'Payé':'Non payé',money(x.amount),stamp(x.created),x.memo].join(' · '))+'</p>');
+ if(!x.done){row.className='warn';button(row,'Marquer comme traité',()=>{if(confirm('Après vérification de la feuille et du règlement, classer ce mémo sans créer de paiement ?'))run(async()=>{await rpc('resolve34',{id:x.id});await planning34(g.gid)})})}else html(row,'small','Traité le '+esc(stamp(x.done)))
+ }
+ totals34(box,g,refs);
+ if(!g.expired){
+ const area=html(box,'div','');
+ button(box,'Générer le QR et le lien du RE',()=>{if(confirm('Créer un accès privé pour cette rencontre et révoquer le code précédent ?'))run(async()=>{
+ const {token}=await rpc('key34',{gid:g.gid});draw34(area,token,g)
+ })},'');
+ button(box,'Révoquer le QR et le lien',()=>run(async()=>{await rpc('stop34',{gid:g.gid});area.replaceChildren();return 'Accès révoqué.'}),'bad');
+ if(!g.expired){
+ button(box,'Désigner ou demander les disponibilités',()=>run(async()=>{
+ const list=await rpc('eligible26',{day:g.day,cat:g.cat,rank:''});
+ area.replaceChildren();const checks=(list.refs||[]).map(u=>[html(area,'label','<input type=checkbox>'+esc([u.first,u.last,u.rank].filter(Boolean).join(' '))).firstChild,u.uid]);
+ if(!checks.length){html(area,'p','Aucun arbitre éligible.');return}
+ for(const [op,label] of [['direct34','Convoquer directement'],['invite27','Demander les disponibilités']])button(area,label,()=>{
+ const ids=checks.filter(([c])=>c.checked).map(x=>x[1]);if(ids.length&&confirm(label+' • '+ids.length+' arbitre(s) par mail ?'))run(async()=>{await rpc(op,{day:g.day,hour:g.hour,cat:g.cat,place:g.place,teams:g.teams,ids});await load();await planning34(g.gid);return 'Envoi enregistré. Réponses dans Recherche arbitres.'})
+ })
+ }));
+ manage30(box,{...g,game:{cat:g.cat,hour:g.hour,place:g.place,teams:g.teams,day:g.day}})
+ }
+ }
+ }
+}
+function totals34(root,g,refs){
+ const paid=refs.filter(x=>x.paid).length,missing=refs.filter(x=>x.status==='absent'&&!x.paid).length;
+ html(root,'p','Prévu · '+money(g.rate*refs.length)+(g.route==='direct'?' &nbsp; Payé · '+money(g.rate*paid)+'<br>Reste hors absents · '+money(g.rate*(refs.length-paid-missing)):'<br>Indemnisation par le club')+'<br><small>Hors signalements non prévus</small>')
+}
+function share341(view,canvas,url,g){
+ const folder=html(view,'div','<label>Lien privé du responsable d’équipe<input readonly type="url" autocomplete="off"></label>');
+ const input=folder.querySelector('input');input.value=url;input.onclick=()=>input.select();
+ const copy=button(folder,'Copier le lien',async()=>{
+ let ok=false;
+ try{await navigator.clipboard.writeText(url);ok=true}catch{
+ input.focus();input.select();input.setSelectionRange(0,url.length);
+ try{ok=document.execCommand('copy')}catch{}
+ }
+ status.textContent=ok?'Lien copié. Tu peux le coller dans ton message.':'Lien sélectionné. Utilise la commande Copier de ton appareil.';
+ copy.textContent=ok?'✓ Lien copié':'Copier le lien';
+ setTimeout(()=>copy.textContent='Copier le lien',2600)
+ },'');
+ const status=html(folder,'small','');status.setAttribute('role','status');
+ const day=date(g.day),title='CHAR • '+g.cat+' • '+day;
+ const label='QR-CHAR-'+g.day;
+ const pdf=()=>{
+ const doc=new jspdf.jsPDF({unit:'mm',format:'a5'});
+ const center=(text,y,size,color='#10263f')=>{doc.setFontSize(size);doc.setTextColor(color);doc.text(text,74,y,{align:'center'})};
+ doc.setFillColor('#10263f');doc.rect(0,0,148,34,'F');doc.setFont('helvetica','bold');
+ center('CHAR   /   ARBITRAGE',13,11,'#87eee0');center('Accès responsable d’équipe',25,18,'#ffffff');
+ const lines=doc.splitTextToSize(g.teams||'Paiements du jour',128);
+ const info=[g.cat,day,g.hour,g.place].filter(Boolean).join('  /  ');
+ const headline=lines.length>2?[lines[0],lines[1].slice(0,-3)+'...']:lines;
+ center(headline,45,15);doc.setFont('helvetica','normal');
+ center(doc.splitTextToSize(info,155).slice(0,2),61,11);
+ doc.addImage(canvas.toDataURL('image/png'),'PNG',36,70,76,76);
+ doc.setFillColor('#007565');doc.roundedRect(19,149,110,15,3,3,'F');
+ doc.setFont('helvetica','bold');center('Ouvrir la liste des arbitres',158.5,13,'#ffffff');
+ doc.link(19,149,110,15,{url});
+ doc.setFont('helvetica','normal');center('Scanne le QR code ou clique sur le bouton.',175,11);
+ center('Accès privé • valable jusqu’au '+day+' à minuit (Paris)',188,10);
+ center('Réservé au responsable d’équipe. Ne pas diffuser.',195,9);
+ return new File([doc.output('blob')],label+'.pdf',{type:'application/pdf'})
+ };
+ button(folder,'Télécharger le PDF · QR + lien',()=>download(pdf(),label+'.pdf'));
+ if(navigator.share)button(folder,'Partager le QR et le lien',async()=>{
+ try{
+ const file=pdf();
+ if(!navigator.canShare?.({files:[file]})){status.textContent='Télécharge le PDF et joins-le à ton message. Le lien est cliquable dans le PDF.';return}
+ await navigator.share({title,text:title+' — Accès privé '+url,files:[file]})
+ }catch(e){if(e.name!=='AbortError')status.textContent='Télécharge le PDF et copie le lien pour les joindre à ton message.'}
+ });
+ if(!g.teams)button(folder,'Télécharger le QR seul',()=>canvas.toBlob(b=>download(b,label+'.png')))
+}
+
+function draw34(view,ticket,g){
+ const code=new QR32(-1,0);const accessURL=location.origin+location.pathname+'#re34='+ticket;code.addData(accessURL);code.make();
+ view.replaceChildren();const canvas=document.createElement('canvas'),n=code.getModuleCount();canvas.height=canvas.width=(n+8)*8;
+ canvas.style.cssText='display:block;width:100%;max-width:340px;margin:auto';const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#000';
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(code.isDark(i,j))ctx.fillRect((j+4)*8,(i+4)*8,8,8);
+ view.append(canvas);share341(view,canvas,accessURL,g);html(view,'small','Accès privé jusqu’au '+date(g.day)+' à minuit, heure de Paris. Le RE peut consulter la liste avant le tournoi.');button(view,'Télécharger le QR seul',()=>canvas.toBlob(b=>download(b,'QR-RE-'+g.day+'.png')))
+}
+async function guest34(){
+ const ticket=new URLSearchParams(location.hash.slice(1)).get('re34');
+ history.replaceState(null,'',location.pathname);
+ const root=document.querySelector('main');document.body.replaceChildren(root);root.replaceChildren();
+ const db=supabase.createClient(CLUB.url,CLUB.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+ let locked=false,prev='',feedback='';
+ async function refresh(change34={},timer=false){
+ if(locked||timer&&document.hidden)return;locked=true;
+ try{
+ const {error,data}=await db.rpc('re34',{ticket,change34});if(error||!data)throw Error(error?.message||'Accès indisponible');
+ const sig=JSON.stringify(data);
+ if(timer&&prev===sig)return;
+ const draft=Object.fromEntries([...root.querySelectorAll('textarea,input')].map(e=>[e.name,e.type==='checkbox'?e.checked:e.value]));
+ const focus=document.activeElement?.name;
+ const expanded=root.querySelector('details')?.open;
+ prev=sig;root.replaceChildren();
+ const g={...data.game,...data};
+ html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V34.1 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
+ if(!g.active)html(root,'p','Consultation seule avant le jour de la rencontre.');
+ if(change34.status)feedback='Déclaration enregistrée.';
+ if(feedback)html(root,'p',esc(feedback));
+ totals34(root,g,g.list);
+ if(!g.list.length)html(root,'p','Aucun arbitre désigné pour le moment.');
+ for(const x of g.list){
+ const b=html(root,'article','<h2>'+esc(x.name)+'</h2><strong>'+money(g.rate)+'</strong><p>'+esc(x.paid?'Payé · '+stamp(x.paid):x.status==='absent'?'Absent':x.status==='present'?(g.route==='direct'?'Présent · non payé':'Présent'):'À pointer')+'</p>');
+ if(x.memo)html(b,'p',esc(x.memo));
+ if(x.paid||!g.active)continue;
+ const note=html(b,'label','Mémo facultatif<textarea maxlength=600></textarea>').lastChild;note.name=x.id;note.value=draft[x.id]??x.memo??'';
+ for(const [status,label] of [['paid','Présent et payé'],['present',g.route==='direct'?'Présent · non payé':'Présent'],['absent','Absent']]){
+ if(status==='paid'&&g.route!=='direct')continue;
+ button(b,label,()=>{if(confirm(x.name+' · '+label+(status==='paid'?' · '+money(g.rate)+' reçus en totalité':'')+' ?'))refresh({id:x.id,status,memo:note.value})},status==='paid'?'':'alt')
+ }
+ }
+ if(g.active){
+ const d=html(root,'details','<summary>Signaler un arbitrage non prévu</summary><p>Ce mémo sera transmis au responsable arbitrage. Il ne crée ni désignation ni indemnité.</p>');
+ const form=html(d,'form','<label>Prénom et nom<input name=person minlength=2 maxlength=100 required></label><label>Montant (€)<input type=number min=0 step=.01 max=9999 name=amount required></label><label><input type=checkbox name=paid> Déjà payé</label><label>Mémo<textarea name=memo maxlength=600 required></textarea></label><button>Transmettre</button>');
+ if(change34.status!=='extra'){d.open=!!expanded;for(const e of form.elements)if(e.name in draft){if(e.type==='checkbox')e.checked=draft[e.name];else e.value=draft[e.name]}}
+ form.onsubmit=e=>{e.preventDefault();const f=form.elements;if(confirm('Transmettre ce signalement ?'))refresh({status:'extra',name:f.person.value,amount:f.amount.value,paid:f.paid.checked,memo:f.memo.value})};
+ }
+ if(timer&&focus)document.getElementsByName(focus)[0]?.focus();
+ }catch(e){prev='';root.replaceChildren();html(root,'p',esc(e.message)+' · Vérifie la liste avant de réessayer.').className='warn'}
+ finally{locked=false}
+ if(!root.querySelector('[data-refresh]'))button(root,'Actualiser',()=>refresh()).dataset.refresh='1'
+ }
+ await refresh();setInterval(()=>refresh({},true),20000)
+}
+
+if(location.hash.startsWith('#re34='))window.addEventListener('DOMContentLoaded',guest34);else if(location.hash.startsWith('#tournoi32='))window.addEventListener('DOMContentLoaded',guest32);else if(location.hash.startsWith('#invite27='))reply27();else start().catch(()=>{clearRemembered();loginPanel();notice('Connexion indisponible. Recharge la page.',true)});
 
 function base64(bytes){
  let s='';for(let i=0;i<bytes.length;i+=16000)s+=String.fromCharCode(...bytes.subarray(i,i+16000));return btoa(s)
@@ -1107,11 +1326,11 @@ function mailModel(m, names) {
   const a = m.action, x = m.items[0], d = x.data, who = [d.first, d.last].filter(Boolean).join(" "), finance = ["request", "validated"].includes(a), locked = finance && m.held;
   const euros = (n) => Number(n).toFixed(2).replace(".", ",") + " \u20AC", sum18 = (xs) => euros(xs.reduce((n, r) => n + Math.round(Number(r.price) * 100), 0) / 100);
   const types = {
-    submit: ["Indemnit\xE9 \xE0 valider", "Une nouvelle feuille de frais attend votre validation.", "Consulter les dossiers"],
+    submit: ["Indemnit\xE9 \xE0 valider", "Une nouvelle feuille d’indemnité attend votre validation.", "Consulter les dossiers"],
     table: ["Table de marque", "Voici les documents de la rencontre du " + (/* @__PURE__ */ new Date(d.day + "T12:00:00Z")).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) + " \xE0 " + d.hour + ".", "Ouvrir Arbitrage"],
     validated: ["Indemnit\xE9 valid\xE9e", "Le responsable arbitrage a valid\xE9 cette indemnit\xE9.", "Acc\xE9der \xE0 la tr\xE9sorerie"],
     request: ["Demande de paiement", "Une demande de r\xE8glement a \xE9t\xE9 enregistr\xE9e.", "Acc\xE9der \xE0 la tr\xE9sorerie"],
-    approve: ["Dossier valid\xE9", "Votre feuille de frais a \xE9t\xE9 valid\xE9e par le responsable arbitrage.", "Consulter ma cagnotte"],
+    approve: ["Dossier valid\xE9", "Votre feuille d’indemnité a \xE9t\xE9 valid\xE9e par le responsable arbitrage.", "Consulter ma cagnotte"],
     reject: ["Dossier refus\xE9", "Votre dossier n\xE9cessite une correction. Vous pouvez le modifier et le red\xE9poser depuis le suivi.", "Consulter mon dossier"],
     pay: ["R\xE8glement enregistr\xE9", "Le tr\xE9sorier a enregistr\xE9 le r\xE8glement des indemnit\xE9s ci-dessous.", "Consulter mes paiements"]
   };
@@ -1136,7 +1355,7 @@ function mailModel(m, names) {
     add("R\xE9f\xE9rence", m.items.map((r) => r.id.slice(0, 8)).join(", "));
     if (a === "submit") add("Commentaire", d.note);
     if (a === "reject") add("Motif du refus", x.reason || "Contactez le responsable arbitrage.");
-    if (a === "submit" || finance) notes.push("Vous trouverez la feuille de frais au format PDF en pi\xE8ce jointe.");
+    if (a === "submit" || finance) notes.push("Vous trouverez la feuille d’indemnité au format PDF en pi\xE8ce jointe.");
     if (finance) {
       const previous = m.due.filter((r) => !m.items.some((z) => r.id === z.id));
       add("Mode demand\xE9", [...new Set(m.items.map((r) => r.data.pay).filter(Boolean))].join(", "));
@@ -1197,12 +1416,12 @@ function away28(state){
  const pending=(state.calls||[]).filter(g=>g.gid&&!state.rows?.some(x=>x.data.gid===g.gid&&!['Refusé','Supprimé'].includes(x.state)));
  if(!draft30||page!=='newfee')drafts30(pending);
  if(pending.length){
- const area=html(root,'article','<h3>Feuilles préremplies</h3>');
+ const area=html(root,'article','<h3>Feuilles d’indemnité préremplies</h3>');
  for(const g of pending){
  const item=html(area,'details','<summary>'+esc(game27(g))+(g.hidden30?' · Retirée':'')+'</summary>');
- if(!g.hidden30)button(item,'Compléter la feuille',()=>open30(g),'');
- button(item,g.hidden30?'Restaurer la fiche':'Supprimer la fiche préremplie',()=>{
- if(g.hidden30||confirm('Retirer ce brouillon ? Ta convocation et les feuilles envoyées sont conservées.'))change('hide30',{gid:g.gid,hide:!g.hidden30},'Liste mise à jour.')
+ if(!g.hidden30)button(item,'Compléter la feuille d’indemnité',()=>open30(g),'');
+ button(item,g.hidden30?'Restaurer la feuille d’indemnité':'Supprimer la feuille d’indemnité préremplie',()=>{
+ if(g.hidden30||confirm('Retirer ce brouillon ? Ta convocation et les feuilles d’indemnité envoyées sont conservées.'))change('hide30',{gid:g.gid,hide:!g.hidden30},'Liste mise à jour.')
  })
  }
  }

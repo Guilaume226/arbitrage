@@ -29,9 +29,9 @@ function valid26(b,day,c){
 }
 function adapt26(){
  const day=v('day'),select=$('cat');
- for(const opt of select.options)opt.disabled=!valid26(birth26,day,opt.value);
- const first=[...select.options].find(o=>!o.disabled);
- if(first&&!valid26(birth26,day,v('cat')))select.value=first.value;
+ for(const opt of select.options)opt.disabled=!!opt.value&&!valid26(birth26,day,opt.value);
+ const first=[...select.options].find(o=>o.value&&!o.disabled);
+ if(!valid26(birth26,day,v('cat')))select.value='';
  select.disabled=!first;
  $('rule26').textContent=!birth26?'Complète ta date de naissance dans Ma fiche.':!day?'Indique la date du match.':'Saison '+statSeason(day)+' · '+level26(birth26,day)+(first?' · Loisirs à partir de 18 ans révolus.':' · Aucune catégorie autorisée.');
 }
@@ -276,11 +276,11 @@ function link30(g){
  }else $('cat').disabled=false;
 }
 function drafts30(list){
- calls30=list;
+ list=list.filter(g=>!g.excluded35&&!g.hidden30);calls30=list;
  const pick=$('link30');pick.replaceChildren(new Option('Nouvelle rencontre indépendante',''));
  for(const g of list)pick.add(new Option(game27(g),g.gid));
  pick.parentElement.hidden=!list.length;
- pick.onchange=()=>{const g=calls30.find(x=>x.gid===pick.value);if(g)link30(g);else{link30(null);$('day').value=today();for(const k of ['place','teams','hour'])$(k).value='';adapt26();category()}}
+ pick.onchange=()=>{const g=calls30.find(x=>x.gid===pick.value);if(g)link30(g);else{link30(null);$('cat').value='';$('kind').value='';$('day').value=today();for(const k of ['place','teams','hour'])$(k).value='';adapt26();category()}}
 }
 function open30(g){
  if(!readyForFee())return;
@@ -295,12 +295,14 @@ async function poll30(){
  const nav34=document.querySelector('[data-tab=planning34]');
  if(nav34&&data.issues!=null){nav34.textContent='Planning et QR'+(data.issues?' ⚠ '+data.issues:'');nav34.title='Absences et signalements à vérifier'}
  const changed=rev30!==null&&rev30!==data.rev;
+ if(changed&&page==='newfee'&&role==='Arbitre'&&!draft30&&!busy){await refresh42();rev30=data.rev}
  if(changed&&['home','calendar'].includes(page)&&!busy){
  const updated=await rpc('read');if(updated.role!==role)return;
  if(page==='calendar'){setFixtures30(updated);calendar23()}
  if(page==='home'&&role==='Arbitre')away28(updated)
  rev30=data.rev
  }else if(!changed)rev30=data.rev;
+ if(!data.alerts?.length&&data.pairs40)inboxUpdate40(data.pairs40);
  if(data.alerts?.length){
  const dlg=$('alert30');dlg.replaceChildren();
  for(const a of data.alerts){
@@ -394,7 +396,7 @@ function calendar23(){
  else html(item,'p','<b>'+ (x.refs.length>1?'Arbitres':'Arbitre')+'</b> · '+esc(x.refs.join(', ')))
  if(super35&&(x.gid||x.fees35.length)){
  button(item,'Supprimer du calendrier',()=>{
- if(confirm('Retirer cette rencontre de tous les calendriers ?\n\n'+game27(x)+'\n'+x.refs.join(', ')+'\n\nLes convocations, les accès QR, le planning et les feuilles restent actifs. Aucun mail ne sera envoyé. Restauration possible dans la corbeille du calendrier.'))run(()=>calendarAction35('archive35',x.gid?{gid:x.gid}:{fees:x.fees35}))
+ if(confirm('Retirer cette rencontre de tous les calendriers ?\n\n'+game27(x)+'\n'+x.refs.join(', ')+'\n\nLa rencontre disparaîtra aussi de la saisie des arbitres. Le suivi administratif, les accès QR et les feuilles existantes sont conservés. Aucun mail ne sera envoyé. Restauration possible dans la corbeille du calendrier.'))run(()=>calendarAction35('archive35',x.gid?{gid:x.gid}:{fees:x.fees35}))
  },'bad')
  }
  if(role==='Table'){
@@ -404,7 +406,7 @@ function calendar23(){
  const box=html(item,'details','<summary style="cursor:pointer;padding:12px 0;font-weight:700">Documents du match ('+docs.length+')</summary>');
  for(const {path,who} of docs){
  const name=path.split('/').pop(),[kind,no]=name.split('.')[0].split('-');
- const label=({match:'Feuille de match',roster:'Roster',report:'Rapport'})[kind]+' '+no;
+ const label=docLabel41(path);
  const row=html(box,'div','<p>'+esc(who)+'</p>');
  button(row,label,()=>run(async()=>{
  const {data,error}=await api.storage.from('arbitrage').download(path);
@@ -462,6 +464,8 @@ function alert36(state,initial){
 }
 async function load(initial=false,next=role){
  let state=await rpc('read',next?{_active:next}:{});
+ const trainingLink=new URLSearchParams(location.search).get('formation');
+ if(initial&&!simulation&&['docs','quiz'].includes(trainingLink)&&state.role!=='Arbitre'&&state.roles?.includes('Arbitre'))state=await rpc('read',{_active:'Arbitre'});
  if(incoming36&&initial&&!simulation&&state.role!=='Admin'&&state.roles?.includes('Admin'))state=await rpc('read',{_active:'Admin'});
  if(state.version!==10)throw Error('Exécute le script 10_tresorerie.sql dans Supabase.');
  if(!state.v19&&!simulation)throw Error('Exécute 19_admin.sql dans Supabase.');
@@ -481,14 +485,15 @@ async function load(initial=false,next=role){
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
 ({role,cfg,rows}=state);rates=cfg.rates||{};
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
+ $('pairDlg40').close();$('pairDlg40').replaceChildren();inbox40=[];
  $('planning34').replaceChildren();$('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  setFixtures30(state);away28(state);
  if(!simulation&&['Admin','Responsable'].includes(role))button($('nav'),'Planning et QR',()=>run(()=>planning34()),'').dataset.tab='planning34';
 
- setTimeout(()=>poll30().catch(()=>{}),350);
+ setTimeout(()=>{if(inbox40.length)inboxUpdate40(inbox40);poll30().catch(()=>{})},350);
  $('calendar').replaceChildren();if(initial){selected23=today();query23=''}
  if(role!=='Table')button($('nav'),role==='Admin'?'Administration':'Suivi',()=>show(root),'').dataset.tab=root;
- if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee()){if(draft30)resetForm();show('newfee')}},'').dataset.tab='newfee';
+ if(role==='Arbitre')button($('nav'),'+ Saisir',()=>{if(readyForFee()){if(draft30)resetForm();show('newfee');if(!simulation)refresh42().catch(e=>notice(e.message,true))}},'').dataset.tab='newfee';
  birth26=simulation?'1990-01-01':state.dob||'';isRef26=state.roles.includes('Arbitre');
  $('results26').replaceChildren();
  $('training27').replaceChildren();$('track27').replaceChildren();
@@ -525,7 +530,9 @@ async function load(initial=false,next=role){
  if(role==='Arbitre'&&initial)resetForm();
  let selected=v('season');$('season').replaceChildren(new Option('Toutes saisons',''));for(let s of [...new Set(rows.map(season))].sort().reverse())$('season').add(new Option(s,s,false,s===selected));
  if(!manager)dashboard();historyList()}
- show(manager&&!initial&&page==='home'?'home':root);alert36(state,initial)
+ show(manager&&!initial&&page==='home'?'home':root);alert36(state,initial);
+ if(!simulation&&isRef26){inboxUpdate40(state.pairs40);partners40()}
+ if(initial&&!simulation&&role==='Arbitre'&&['docs','quiz'].includes(trainingLink)){history.replaceState(null,'',location.pathname);await learnOpen38(trainingLink)}
 }
 function next22(y){const a=Number(y.slice(0,4))+1;return a+'–'+(a+1)}
 function dashboard(){
@@ -591,6 +598,8 @@ function historyList(){
  let el=html($('entries'),'details','<summary><span>'+money(x.price)+'</span>'+esc(d.cat+' · '+d.kind)+'<small>'+esc(date(d.day)+' · '+nameOf(x))+'</small><small>'+esc(d.teams)+'</small><div class="tag '+cls+'">'+esc(x.state)+'</div></summary>');
  for(let line of ['Dossier '+x.id.slice(0,8)+' · déposé le '+stamp(x.created),d.hour+' · '+d.place+(d.score?' · '+d.score:''),'Licence '+d.lic+' · '+d.pay,d.note,d.incident?'Rapport d’incident joint':'',x.reason,x.reviewed?'Décision le '+stamp(x.reviewed):'',x.requested?'Paiement demandé le '+stamp(x.requested):'',p?'Réglé le '+date(p.date)+' · '+p.mode+' '+p.ref+' · lot '+p.id.slice(0,8):''])if(line)html(el,'p',esc(line));
  if(x.charge_category&&role!=='Arbitre')html(el,'p',esc('Budget '+d.cat+' · '+money(x.price)+' à déduire. Paiement intégral par le club.'));
+ if(d.teamA42&&d.teamB42&&!d.score)html(el,'p',esc(d.teamA42+' – '+d.teamB42));
+ if(d.partner40)html(el,'p','Binôme · '+esc(d.partner40)+' · '+esc(d.pairStatus40));
  payment32(el,x);
  if(x.route34==='via'){
  html(el,'p',esc(x.received34?'Fonds reçus le '+stamp(x.received34):'Financement catégorie via le club · fonds à recevoir'));
@@ -601,7 +610,7 @@ function historyList(){
  if(x.treasury_note&&role!=='Arbitre')html(el,'p','<b>Message à la trésorerie</b><br>'+esc(x.treasury_note));
  button(el,'Feuille d’indemnité PDF',()=>pdf([x]));
  if(p)button(el,'Récapitulatif du paiement',()=>pdf(rows.filter(y=>y.payment?.id===p.id)));
- for(let path of d.files||[])button(el,({match:'Feuille de match',roster:'Roster',report:'Rapport'})[path.split('/')[2].split('-')[0]]+' · '+path.split('-').at(-1),()=>run(async()=>{let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;download(data,path.split('/').pop())}));
+ for(let path of d.files||[])button(el,docLabel41(path),()=>run(async()=>{let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;download(data,path.split('/').pop())}));
  if(role==='Admin'){
  if(x.state==='Validé'&&season(x)===season22&&blocked15.includes(x.owner_id))html(el,'p','Cagnotte bloquée par l’arbitre. Seul l’arbitre peut la débloquer.').className='warn';
  if(x.state==='Validé')button(el,'Remettre en attente',()=>manageFee(x,'reopen'));
@@ -631,7 +640,7 @@ $('csv').onclick=()=>{
  lines[0].push('Circuit','Fonds catégorie reçus le');filtered().forEach((x,i)=>lines[i+1].push(routes34[x.route34]||'',x.received34?stamp(x.received34):''));lines[0].push('Payeur','Règlement catégorie déclaré le','Déclaré par');filtered().forEach((x,i)=>lines[i+1].push(x.payer||'',x.paid32?stamp(x.paid32):'',x.via32||''))
  if(role!=='Arbitre'){lines[0].push('Budget à imputer','À déduire EUR','Message trésorerie');filtered().forEach((x,i)=>lines[i+1].push(x.charge_category?x.data.cat:'',x.charge_category?money(x.price).replace(' €',''):'',x.treasury_note||''))}
  download(new Blob(['\ufeff'+lines.map(l=>l.map(a=>'"'+String(a??'').replace(/^([\s]*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(';')).join('\r\n')],{type:'text/csv'}),'Arbitrage.csv')};
-const photos14={match:[],roster:[],report:[]};
+const photos14={match:[],roster:[],roster2:[],report:[]};
 let photoTasks=0,photoGeneration=0;
 function resetPhotos(){
  photoGeneration++;
@@ -676,20 +685,28 @@ for(const k of Object.keys(photos14)){
 }
 $('sheet').addEventListener('reset',resetPhotos)
 
-function category(){let s=$('kind'),old=s.value;s.replaceChildren();types.forEach((t,i)=>{if(i>=3||rates[v('cat')]?.[i]!=null||t===(draft30?.plan?.type34||draft30?.type34))s.add(new Option(t,t,false,t===old))});sync()}
+function category(){partners40();let s=$('kind'),old=s.value;s.replaceChildren(new Option('Choisir le type','',true,true));if(v('cat'))types.forEach((t,i)=>{if(i>=3||rates[v('cat')]?.[i]!=null||t===(draft30?.plan?.type34||draft30?.type34))s.add(new Option(t,t,false,t===old))});sync()}
 function required(k,on){$(k).disabled=!on;$(k).required=on&&!(k in photos14)}
 const tour=()=>['Tournoi','3vs3'].includes(v('kind')),amount=()=>(draft30?.plan?.rate??draft30?.rate)??(tour()?+v('fee'):rates[v('cat')][types.indexOf(v('kind'))]);
 function sync(){
-let p=v('kind')==='Plateau';$('photos').hidden=p;$('hint').hidden=!p;for(let k of ['match','roster'])required(k,!p);
+let p=!v('kind')||v('kind')==='Plateau';$('photos').hidden=p;$('hint').hidden=v('kind')!=='Plateau';for(let k of ['match','roster','roster2'])required(k,!p);
 $('custom').hidden=!tour();required('fee',tour());$('total').textContent=!v('kind')?'Choisis un type de rencontre':(['Tournoi','Amical'].includes(v('kind'))||/^loisirs?$/i.test(v('cat')))?'Paiement direct par la catégorie · hors cagnotte'+(tour()?'':' · '+money(amount())):tour()?'Montant libre · paiement par le club.':'Indemnité • '+money(amount());
 form34();$('reportbox').hidden=!$('incident').checked;required('report',$('incident').checked);$('keepLabel').hidden=$('bank').hidden=v('pay')!=='Virement';$('iban').required=false;$('iban').disabled=$('bank').hidden}
-$('cat').onchange=category;for(let k of ['kind','pay','incident'])$(k).onchange=sync;
+$('cat').onchange=()=>{$('kind').value='';category()};for(let k of ['kind','pay','incident'])$(k).onchange=sync;
+function labels42(){
+ for(const [side,fallback] of [['A','Équipe 1'],['B','Équipe 2']]){
+ const label=v('team'+side+'42')||fallback
+ for(const prefix of ['roster','score'])$(prefix+side+'42').textContent=label
+ }
+}
+for(const side of ['A','B'])$('team'+side+'42').oninput=labels42
 const fields=['day','hour','place','teams','rouen','visiteur','note',...profile];
 function resetForm(d){
  link30(null);
- $('sheet').reset();$('cat').replaceChildren();for(let c of Object.keys(rates))$('cat').add(new Option(c,c));
+ key40='';$('sheet').reset();$('cat').replaceChildren(new Option('Choisir la catégorie','',true,true));for(let c of Object.keys(rates))$('cat').add(new Option(c,c));
  $('day').value=today();fillSheet();
  if(d){for(let k of fields)if(!protectedFields.includes(k))$(k).value=d[k]??'';$('cat').value=d.cat;$('incident').checked=d.incident;$('iban').value=d.iban||''}
+ $('teamA42').value=d?.teamA42||'Rouen';$('teamB42').value=d?.teamB42||'Visiteur';labels42();
  adapt26();category();if(d){$('kind').value=d.kind;sync()}
  if(!d&&!simulation&&role==='Arbitre')match34().catch(()=>{});
  $('identity').open=!personal.lic||!!d||(v('pay')==='Virement'&&!v('iban'))
@@ -697,9 +714,12 @@ function resetForm(d){
 $('sheet').addEventListener('invalid',e=>{if($('identity').contains(e.target))$('identity').open=true},true);
 $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  if(!readyForFee())return;
+ if(!v('cat')||!v('kind'))throw Error('Choisis la catégorie et le type de rencontre.');
  if(!valid26(birth26,v('day'),v('cat')))throw Error('Catégorie non autorisée à cette date.');
  if(protectedFields.some(k=>v(k)!==String(personal[k]).trim()))throw Error('Identité différente de Ma fiche. Actualise la page.');
  let id=crypto.randomUUID(),data=Object.fromEntries([...fields,'cat','kind'].map(k=>[k,v(k)])),price=amount();
+ data.teamA42=v('teamA42');data.teamB42=v('teamB42')
+ if(!data.teamA42||!data.teamB42)throw Error('Indique le nom des deux équipes.')
  if(!!data.rouen!==!!data.visiteur){$(data.rouen?'visiteur':'rouen').focus();throw Error('Renseigne les deux scores ou laisse les deux cases vides.')}
  if(draft30)data.gid=draft30.gid;
  else if(!simulation){
@@ -708,16 +728,18 @@ $('sheet').onsubmit=e=>{e.preventDefault();run(async()=>{
  }
  data.iban=$('iban').disabled?'':v('iban');data.incident=$('incident').checked;data.files=[];
  if(photoTasks)throw Error('Patiente pendant la préparation des photos.')
+ const selected40=v('partner40')
+ if(selected40&&!confirm('Déclarer ce match avec '+$('partner40').selectedOptions[0].text+' ? Son nom sera indiqué comme étant à confirmer dans le mail.'))return
  let uploads=[];
- for(let k of ['match','roster','report'])if(!$(k).disabled){
+ for(let k of ['match','roster','roster2','report'])if(!$(k).disabled){
  if(photoTasks)throw Error('Patiente pendant la préparation des photos.')
- if(!photos14[k].length)throw Error('Ajoute une pièce pour : '+({match:'feuille de match',roster:'roster',report:'rapport d’incident'})[k])
+ if(!photos14[k].length)throw Error('Ajoute une pièce pour : '+({match:'feuille de match',roster:'roster de l’équipe 1',roster2:'roster de l’équipe 2',report:'rapport d’incident'})[k])
  let i=0;for(let file of photos14[k]){
  let ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/heif':'heif','application/pdf':'pdf'}[file.type];
  if(!ext||(ext==='pdf'&&k!=='report')||!file.size||file.size>12582912)throw Error('Fichier invalide. Photo JPEG, PNG, WebP, HEIC ou HEIF, rapport PDF accepté. Maximum 12 Mo.');
- let path=user.id+'/'+id+'/'+k+'-'+(++i)+'.'+ext;uploads.push({file,path});data.files.push(path)}}
+ let path=user.id+'/'+id+'/'+(k==='roster2'?'roster':k)+'-'+((k==='roster'?10000:k==='roster2'?20000:0)+(++i))+'.'+ext;uploads.push({file,path});data.files.push(path)}}
  for(let {file,path} of uploads){notice('Dépôt des documents…');let {error}=await api.storage.from('arbitrage').upload(path,file);if(error)throw error}
- await rpc('submit',{id,data,price,route:v('route34'),paid:$('paid34').checked,remember:$('keep').checked});await load();resetForm()
+ await rpc('submit',{id,data,price,partner40:selected40||null,route:v('route34'),paid:$('paid34').checked,remember:$('keep').checked});await load();resetForm()
  },'Dossier enregistré et transmis au responsable arbitrage dans son espace.')};
 function indemnityPDF(PDF,list,test=false){
  const doc=new PDF({unit:'mm',format:'a4',compress:true}),navy='#10263F',teal='#006B5B',mint='#78E3C4',gray='#486079',light='#EFF5F7',white='#FFFFFF'
@@ -774,6 +796,7 @@ function indemnityPDF(PDF,list,test=false){
   title('Rencontre')
   row('DATE ET HEURE',day(d.day)+' à '+d.hour,'PATINOIRE OU VILLE',d.place)
   row('ÉQUIPES OU ÉVÉNEMENT',d.teams)
+  if(d.teamA42&&d.teamB42)row('ÉQUIPES ET RÉSULTAT',d.score||d.teamA42+' – '+d.teamB42)
   title('Règlement et suivi')
   row('MODE DEMANDÉ',d.pay,'IMPUTATION',cat?'Règlement direct par la catégorie':x.route34==='via'?'Catégorie via le club':x.charge_category?'Club • budget '+d.cat:'Club')
 
@@ -943,8 +966,8 @@ function launchDemo(){
  list=[sample('En attente','12:15'),sample('Validé','09:00')];
  queueTest('submit',[list[0]],list);
  const fake=sample('En attente','16:00');fake.data.kind='Championnat';fake.data.teams='Rouen – Visiteur (démo)';fake.data.score='Rouen 5 – 5 Visiteur';fake.data.incident=true;
- for(let [key,label] of [['match','Feuille de match'],['roster','Roster'],['report','Rapport incident']]){
- const file='test/'+fake.id+'/'+key+'-1.png',c=document.createElement('canvas');c.width=650;c.height=230;let ctx=c.getContext('2d');ctx.fillStyle='#10263f';ctx.fillRect(0,0,650,230);ctx.fillStyle='#ffcd62';ctx.font='bold 24px sans-serif';ctx.fillText('TEST • DOCUMENT FICTIF',24,52);ctx.fillStyle='white';ctx.fillText(label,24,110);ctx.fillText(fake.data.teams,24,167);
+ for(let [key,label] of [['match','Feuille de match'],['roster-10001','Roster équipe 1'],['roster-20001','Roster équipe 2'],['report','Rapport incident']]){
+ const file='test/'+fake.id+'/'+key+(key.startsWith('roster-')?'.png':'-1.png'),c=document.createElement('canvas');c.width=650;c.height=230;let ctx=c.getContext('2d');ctx.fillStyle='#10263f';ctx.fillRect(0,0,650,230);ctx.fillStyle='#ffcd62';ctx.font='bold 24px sans-serif';ctx.fillText('TEST • DOCUMENT FICTIF',24,52);ctx.fillStyle='white';ctx.fillText(label,24,110);ctx.fillText(fake.data.teams,24,167);
  blobs.set(file,new Blob([Uint8Array.from(atob(c.toDataURL().split(',')[1]),ch=>ch.charCodeAt(0))],{type:'image/png'}));fake.data.files.push(file)}
  queueTest('table',[fake],list);
  function act(op,p){
@@ -963,7 +986,7 @@ function launchDemo(){
   if(op==='submit'&&role==='Arbitre'){
    const d=p.data;
    if(list.some(x=>x.state!=='Refusé'&&x.data.day===d.day&&x.data.hour===d.hour&&x.data.place.toLowerCase()===d.place.toLowerCase()))throw Error('Une fiche existe déjà pour ce lieu à cette heure.');
-   d.score=d.rouen!==''?'Rouen '+d.rouen+' – '+d.visiteur+' Visiteur':'';
+   d.score=d.rouen!==''?d.teamA42+' '+d.rouen+' – '+d.visiteur+' '+d.teamB42:'';
    identity=Object.fromEntries(profile.map(k=>[k,d[k]]));if(p.remember)identity.iban=d.iban;
    list.unshift({id:p.id,owner_id:user.id,state:'En attente',created:now(),data:d,price:p.price});queueTest('submit',[list[0]],list);if(d.files.length)queueTest('table',[list[0]],list);return true
   }
@@ -995,7 +1018,7 @@ function game27(g){return [date(g.day),g.hour,g.cat,g.teams,g.place].join(' · '
 async function courses27(){
  const owner=role==='Arbitre',root=$('training27');root.replaceChildren();
  const data=simulation?[{name:'Camille TEST',course:{rank:'Club',initial:'2024-09-01'}}]:await rpc('courses27');
- show('training27');
+ show('training27');if(!simulation)tabs38(root);
  html(root,'h2',owner?'Ma formation':'Formations des arbitres');
  if(!data.length)html(root,'p','Aucun arbitre actif.');
  for(const row of data){
@@ -1166,7 +1189,7 @@ async function guest32(){
  if(locked)return;locked=true;root.textContent='Vérification…';
  try{
  const {error,data}=await db.rpc('tournament32',{ticket,sheet});if(error||!data)throw Error();
- root.replaceChildren();html(root,'h2','V36 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
+ root.replaceChildren();html(root,'h2','V42 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
  for(const x of data.list||[]){
  const card=html(root,'article','<strong>'+esc(x.name)+' · '+esc(x.hour)+'</strong>');
  if(x.paid)html(card,'p','✓ Payé · '+esc(stamp(x.paid)));
@@ -1193,7 +1216,7 @@ function form34(){
  const g=draft30?.plan||draft30,locked=g?.type34;
  const sel=$('route34');
  fill34(sel,v('kind'),v('cat'),locked?g.route:null);
- $('kind').disabled=!!locked;$('fee').readOnly=!!locked;
+ $('kind').disabled=!!locked||!v('cat');if(!v('kind')){sel.replaceChildren(new Option('Choisir le type de rencontre',''));sel.disabled=true}$('fee').readOnly=!!locked;
  if(locked&&tour())$('fee').value=g.rate;
  const direct=sel.value==='direct';
  $('confirm34').hidden=!direct||!!g?.paid||v('day')>paris32();
@@ -1203,7 +1226,7 @@ function form34(){
 $('route34').onchange=form34;
 async function match34(){
  const root=$('suggest34');root.replaceChildren();
- const day=v('day'),cat=v('cat');if(!day||simulation||draft30||role!=='Arbitre')return;
+ const day=v('day'),cat=v('cat');if(!day||!cat||simulation||draft30||role!=='Arbitre')return;
  const res=await rpc('plans34',{day});
  if(day!==v('day')||cat!==v('cat')||draft30||role!=='Arbitre')return;
  for(const g of res.filter(x=>x.day===day&&x.cat===cat&&!rows.some(r=>r.data.gid===x.gid&&!['Supprimé','Refusé'].includes(r.state)))){
@@ -1220,12 +1243,12 @@ function planForm34(root){
  const block=html(root,'details','<summary>Créer une rencontre sans obligation de convoquer</summary>');
  const f=html(block,'form','<label>Rencontre ou nom du tournoi<input name=teams maxlength=120 required></label><label>Lieu<input name=place required maxlength=120></label><label>Date<input type=date required name=day></label><label>Heure de Paris<input type=time required name=hour></label><label>Catégorie<select name=cat></select></label><label>Type<select name=kind></select></label><label>Financement<select name=route></select></label><label>Indemnité par arbitre (€) · forfait journée en tournoi<input type=number min=0 max=9999 step=.01 required name=rate></label><button>Inscrire au calendrier</button>');
  const e=f.elements;e.day.value=e.day.min=paris32();
- Object.keys(rates).forEach(c=>e.cat.add(new Option(c,c)));
+ e.cat.required=e.kind.required=true;e.cat.add(new Option("Choisir la catégorie",""));Object.keys(rates).forEach(c=>e.cat.add(new Option(c,c)));
  function calc(){
- const k=e.kind.value,c=e.cat.value;fill34(e.route,k,c);
+ const k=e.kind.value,c=e.cat.value;if(!k){e.rate.value='';e.route.replaceChildren();return}fill34(e.route,k,c);
  e.rate.readOnly=types.indexOf(k)<3;e.rate.value=e.rate.readOnly?rates[c]?.[types.indexOf(k)]??'':''
  }
- e.kind.onchange=calc;e.cat.onchange=()=>{e.kind.replaceChildren(...types.filter((t,i)=>i>=3||rates[e.cat.value]?.[i]!=null).map(t=>new Option(t,t)));calc()};e.cat.onchange();
+ e.kind.onchange=calc;e.cat.onchange=()=>{e.kind.disabled=!e.cat.value;e.kind.replaceChildren(new Option("Choisir le type",""),...types.filter((t,i)=>e.cat.value&&(i>=3||rates[e.cat.value]?.[i]!=null)).map(t=>new Option(t,t)));calc()};e.cat.onchange();
  f.onsubmit=ev=>{ev.preventDefault();run(async()=>{const id=await rpc('plan34',{...Object.fromEntries(new FormData(f)),route:e.route.value});await load();await planning34(id);return 'Rencontre créée.'})}
 }
 async function planning34(open){
@@ -1233,25 +1256,14 @@ async function planning34(open){
  const plans=await rpc('plans34');if(page!=='planning34'||!['Responsable','Admin'].includes(role))return;
  html(root,'h1','Rencontres et règlements');planForm34(root);
  button(root,'Actualiser le suivi',()=>run(()=>planning34()));
+ const views=new Map();watch38(root,views,html(root,'small','Suivi automatique toutes les 15 s'));
  const alerts=plans.filter(g=>g.notes?.some(x=>!x.done)||g.refs?.some(x=>x.status==='absent'||(g.expired&&!x.file)||x.amount!=null&&x.amount!==g.rate));
  if(alerts.length)html(root,'p',alerts.length+' rencontre(s) à vérifier • absence, signalement, montant ou feuille manquante').className='warn';
  if(!plans.length)html(root,'p','Aucune rencontre créée dans ce planning. Les déclarations libres restent dans le suivi des feuilles d’indemnité.');
  for(const g of plans.sort((a,b)=>Number(alerts.includes(b))-Number(alerts.includes(a)))){
  const box=html(root,'details','<summary>'+esc((alerts.includes(g)?'⚠ ':'')+game27(g))+'</summary>');box.open=g.gid===open;
  html(box,'p',esc(g.type34+' · '+routes34[g.route]+' · '+money(g.rate)+' par arbitre'));
- const refs=g.refs||[];
- html(box,'b',refs.length+' arbitre(s) convoqué(s)');
- for(const x of refs){
- const label=x.status==='absent'?'Absence signalée':x.status==='present'?'Présent':'';
- const row=html(box,'article','<b>'+esc(x.name)+'</b><p>'+esc([label,x.paid?'Payé · '+stamp(x.paid)+' · '+x.via:g.route==='direct'?'Paiement à confirmer':'Règlement club',x.file?'Feuille d’indemnité · '+x.file:g.expired?'Feuille d’indemnité manquante':'Feuille d’indemnité non déposée',x.memo].filter(Boolean).join(' • '))+'</p>');
- if(x.status==='absent'||g.expired&&!x.file)row.className='warn';
- if(g.day<=paris32()&&g.route==='direct'&&!x.paid&&x.status!=='absent')button(row,'Confirmer le paiement',()=>{if(confirm('Confirmer le règlement intégral de '+money(g.rate)+' à '+x.name+' ?'))run(async()=>{await rpc('confirm34',{gid:g.gid,iid:x.iid});await load();await planning34(g.gid)})})
- }
- for(const x of g.notes||[]){
- const row=html(box,'article','<b>Arbitrage imprévu · '+esc(x.person)+'</b><p>'+esc([x.paid?'Payé':'Non payé',money(x.amount),stamp(x.created),x.memo].join(' · '))+'</p>');
- if(!x.done){row.className='warn';button(row,'Marquer comme traité',()=>{if(confirm('Après vérification de la feuille et du règlement, classer ce mémo sans créer de paiement ?'))run(async()=>{await rpc('resolve34',{id:x.id});await planning34(g.gid)})})}else html(row,'small','Traité le '+esc(stamp(x.done)))
- }
- totals34(box,g,refs);
+ const area38=html(box,'div','');drawLive38(area38,g);views.set(g.gid,area38);
  if(!g.expired){
  const area=html(box,'div','');
  button(box,'Générer le QR et le lien du RE',()=>{if(confirm('Créer un accès privé pour cette rencontre et révoquer le code précédent ?'))run(async()=>{
@@ -1346,7 +1358,7 @@ async function guest34(){
  const expanded=root.querySelector('details')?.open;
  prev=sig;root.replaceChildren();
  const g={...data.game,...data};
- html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V36 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
+ html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V42 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
  if(!g.active)html(root,'p','Consultation seule avant le jour de la rencontre.');
  if(change34.status)feedback='Déclaration enregistrée.';
  if(feedback)html(root,'p',esc(feedback));
@@ -1402,13 +1414,13 @@ function mailModel(m, names) {
   if (a !== "table") add("Licence", d.lic);
   if (m.items.length === 1) {
     add("Date et heure", date(d.day) + " \xE0 " + d.hour);
-    add("Rencontre", d.teams);
+    add("Rencontre", d.teams);if(d.teamA42&&d.teamB42)add("Équipes 1 et 2",d.teamA42+" – "+d.teamB42);
     add("Cat\xE9gorie", [d.cat, d.kind].filter(Boolean).join(" \u2022 "));
     add("Lieu", d.place);
     add("R\xE9sultat", d.score || "Non renseign\xE9");
   } else for (const r of m.items) add(date(r.data.day) + " \u2022 " + r.data.cat, [r.data.teams, euros(r.price)].filter(Boolean).join(" \u2022 "));
   if (a === "table") {
-    const docs = [["match", "la feuille de match"], ["roster", "le roster"], ["report", "le rapport d\u2019arbitrage"]].filter(([key]) => names.some((n) => n.startsWith(key + "-"))).map((t) => t[1]);
+    const docs = [["match", "la feuille de match"], ["roster", names.some(n=>n.startsWith("roster-Equipe-2-"))?"les rosters des deux équipes":"le roster"], ["report", "le rapport d\u2019arbitrage"]].filter(([key]) => names.some((n) => n.startsWith(key + "-"))).map((t) => t[1]);
     if (docs.length) notes.push("Vous trouverez en pi\xE8ces jointes " + (docs.length === 1 ? docs[0] : docs.slice(0, -1).join(", ") + " et " + docs[docs.length - 1]) + ".");
   } else {
     add("R\xE9f\xE9rence", m.items.map((r) => r.id.slice(0, 8)).join(", "));
@@ -1448,7 +1460,7 @@ async function draft(id,preview=false){
  let files=[];
  if(m.action==='table'){
  for(let path of d.files){let {data,error}=await api.storage.from('arbitrage').download(path);if(error)throw error;
- files.push([path.split('/').pop().replace(/[^a-zA-Z0-9.-]/g,'_'),new Uint8Array(await data.arrayBuffer())])}
+ files.push([rosterFile41(path.split('/').pop()).replace(/[^a-zA-Z0-9.-]/g,'_'),new Uint8Array(await data.arrayBuffer())])}
  }
  if(['submit','request','validated'].includes(m.action)){
  files.push(['Indemnite.pdf',new Uint8Array(pdf(m.items.map(x=>['validated','request'].includes(m.action)?{...x,data:{...x.data,note:''}}:x),true))]);
@@ -1470,10 +1482,10 @@ function away28(state){
  const root=$('away28');root.replaceChildren();root.hidden=role!=='Arbitre'||simulation;
  if(root.hidden)return;
  const periods=state.away||[],now=today(),active=periods.find(p=>p.start<=now&&now<=p.end);
- const calls=(state.calls||[]).filter(g=>g.day>=now).sort((a,b)=>(a.day+a.hour).localeCompare(b.day+b.hour));
+ const calls=(state.calls||[]).filter(g=>!g.excluded35&&g.day>=now).sort((a,b)=>(a.day+a.hour).localeCompare(b.day+b.hour));
  const box=html(root,'article','');
- const pending=(state.calls||[]).filter(g=>g.gid&&!state.rows?.some(x=>x.data.gid===g.gid&&!['Refusé','Supprimé'].includes(x.state)));
- if(!draft30||page!=='newfee')drafts30(pending);
+ const pending=(state.calls||[]).filter(g=>!g.excluded35&&g.gid&&!state.rows?.some(x=>x.data.gid===g.gid&&!['Refusé','Supprimé'].includes(x.state)));
+ if(!draft30||page!=='newfee')drafts30(pending.filter(g=>!g.hidden30));
  if(pending.length){
  const area=html(root,'article','<h3>Feuilles d’indemnité préremplies</h3>');
  for(const g of pending){
@@ -1520,4 +1532,356 @@ function edit28(parent,u){
  form.onsubmit=e=>{e.preventDefault();const {reason,...data}=Object.fromEntries(new FormData(form));if(confirm('Confirmer les corrections de la fiche de '+u.email+' ?'))change('edit28',{uid:u.uid28,before,data,reason},'Fiche corrigée.')}
  holder.scrollIntoView({block:'nearest'})
 }))
+}
+
+function drawLive38(box,g){
+ box.replaceChildren();box.snapshot=JSON.stringify(g)
+ const group=g.refs||[],absent=group.filter(x=>x.status==='absent').length,paid=group.filter(x=>x.paid).length,present=group.filter(x=>x.status!=='absent'&&(x.status==='present'||x.paid)).length
+ const n=g.route==='direct'?paid:present,total=group.length-absent
+ html(box,'p',present+' présence(s) · '+absent+' absence(s)'+(g.route==='direct'?' · '+paid+' paiement(s)':'')+'<br><progress style="width:100%" value="'+Math.min(n,total)+'" max="'+Math.max(1,total)+'"></progress><small>'+(g.route==='direct'?'Paiements':'Présences')+' · '+n+' / '+total+' hors absents</small>')
+ const refs=g.refs||[];
+ html(box,'b',refs.length+' arbitre(s) convoqué(s)');
+ for(const x of refs){
+ const label=x.status==='absent'?'Absence signalée':x.status==='present'?'Présent':'';
+ const row=html(box,'article','<b>'+esc(x.name)+'</b><p>'+esc([label,x.paid?'Payé · '+stamp(x.paid)+' · '+x.via:g.route==='direct'?'Paiement à confirmer':'Règlement club',x.file?'Feuille d’indemnité · '+x.file:g.expired?'Feuille d’indemnité manquante':'Feuille d’indemnité non déposée',x.memo].filter(Boolean).join(' • '))+'</p>');
+ if(x.status==='absent'||g.expired&&!x.file)row.className='warn';
+ if(g.day<=paris32()&&g.route==='direct'&&!x.paid&&x.status!=='absent')button(row,'Confirmer le paiement',()=>{if(confirm('Confirmer le règlement intégral de '+money(g.rate)+' à '+x.name+' ?'))run(async()=>{await rpc('confirm34',{gid:g.gid,iid:x.iid});await load();await planning34(g.gid)})})
+ }
+ for(const x of g.notes||[]){
+ const row=html(box,'article','<b>Arbitrage imprévu · '+esc(x.person)+'</b><p>'+esc([x.paid?'Payé':'Non payé',money(x.amount),stamp(x.created),x.memo].join(' · '))+'</p>');
+ if(!x.done){row.className='warn';button(row,'Marquer comme traité',()=>{if(confirm('Après vérification de la feuille et du règlement, classer ce mémo sans créer de paiement ?'))run(async()=>{await rpc('resolve34',{id:x.id});await planning34(g.gid)})})}else html(row,'small','Traité le '+esc(stamp(x.done)))
+ }
+ totals34(box,g,refs);
+}
+let poll38
+function watch38(root,views,status){
+ clearInterval(poll38)
+ let active=false
+ poll38=setInterval(async()=>{
+ if(!status.isConnected||page!=='planning34'){clearInterval(poll38);return}
+ if(document.hidden||busy||active||simulation||!['Admin','Responsable'].includes(role))return
+ active=true
+ try{
+ const fresh=await rpc('plans34')
+ if(!status.isConnected||page!=='planning34')return
+ let changed=views.size!==fresh.length
+ for(const g of fresh){
+ const el=views.get(g.gid)
+ if(!el){changed=true;continue}
+ if(el.snapshot!==JSON.stringify(g)){
+ const old=JSON.parse(el.snapshot)
+ if(g.notes?.some(x=>!old.notes?.some(y=>y.id===x.id))||g.refs?.some(x=>x.status==='absent'&&!old.refs?.some(y=>y.iid===x.iid&&y.status==='absent')))notice('Nouveau signalement · '+game27(g),true)
+ drawLive38(el,g)
+ }
+ }
+ status.textContent=(changed?'Planning modifié · actualiser la liste. ':'')+'Dernier suivi · '+new Date().toLocaleTimeString('fr-FR')+' · toutes les 15 s'
+ }catch{status.textContent='Suivi interrompu · nouvelle tentative dans 15 s'}finally{active=false}
+ },15000)
+}
+async function call38(op,p={}){
+ if(simulation)throw Error('Indisponible en simulation')
+ const {data,error}=await api.rpc('learn38',{op,p:{...p,role}})
+ if(error)throw Error(error.message)
+ return data
+}
+function tabs38(root){
+ const bar=html(root,'div','');bar.className='bar38'
+ for(const [t,name] of [['docs','Documents'],['quiz','Quiz hebdo'],['','Parcours']])button(bar,name,()=>run(()=>t?learnOpen38(t):courses27()))
+}
+async function learnOpen38(tab,filters={}){
+ const root=$('training27'),who=user,as=role,d=await call38('list')
+ if(who!==user||as!==role)return
+ root.replaceChildren();show('training27');tabs38(root)
+ const boss=d.boss,people=d.people||[],docs=d.docs,quiz=tab==='quiz',bank=d.bank||[],runs=d.runs
+ const el=(p,s,tag='p')=>html(p,tag,esc(s)),panel=(p,s)=>html(p,'details','<summary>'+esc(s)+'</summary>'),
+ act=(p,s,f,c='alt')=>button(p,s,()=>run(f),c),
+ save=async(op,p,confirmText='')=>{
+ if(confirmText&&!confirm(confirmText))return
+ const n=await call38(op,p);await learnOpen38(tab,filters)
+ return typeof n==='number'?(op==='submit'?'Résultat • '+n+'/5':n+' notification(s) en file d’envoi.'):'Enregistré.'
+ },
+ field=(p,s,value='',choices=null,type='text')=>{
+ const l=el(p,s,'label'),a=html(l,choices?'select':'input','')
+ if(choices)for(const o of choices)a.add(new Option(o||'Tous',o))
+ else a.type=type
+ if(type==='checkbox')a.checked=!!value;else if(value!=null)a.value=value
+ return a
+ },check=(p,s,on=false)=>field(p,s,on,null,'checkbox'),
+ media=(p,m)=>{
+ if(m.url&&m.url.startsWith('https://')){const a=el(p,'Ouvrir le lien ↗','a');a.href=m.url;a.rel='noopener noreferrer';a.target='_blank'}
+ if(m.path)act(p,'Télécharger le support',()=>file(m))
+ },file=async m=>{
+ const {data,error}=await api.storage.from('char-formation').download(m.path)
+ if(error)throw Error(error.message)
+ download(data,m.filename||m.path)
+ },attach=(p,m)=>{
+ const url=field(p,'Lien HTTPS',m.url),pick=field(p,'Fichier · 20 Mo maximum',null,null,'file')
+ pick.accept='.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.ppt,.pptx'
+ if(m.path)el(p,'Actuel • '+m.filename)
+ const remove=m.path&&check(p,'Retirer le fichier actuel')
+ return async()=>{
+ let path=remove?.checked?'':m.path,filename=m.filename,f=pick.files[0]
+ if(url.value&&!/^https:\/\/\S+$/.test(url.value))throw Error('Lien HTTPS attendu')
+ if(f){
+ if(f.size>20971520||!/[.](pdf|jpe?g|png|webp|docx?|pptx?)$/i.test(f.name))throw Error('Vérifie le format et la taille du fichier.')
+ path=crypto.randomUUID()+'.'+f.name.split('.').pop().toLowerCase();filename=f.name
+ const {error}=await api.storage.from('char-formation').upload(path,f)
+ if(error)throw Error(error.message)
+ }
+ return {url:url.value.trim(),path,filename}
+ }
+ },filter=(p,key,s,opts)=>{
+ const a=field(p,s,filters[key]||'',opts?['',...new Set(opts.filter(Boolean))]:null)
+ a.oninput=()=>{filters[key]=a.value;draw()}
+ },matches=(o,k)=>!filters[k]||o[k]===filters[k],
+ search=o=>JSON.stringify(o).toLowerCase().includes((filters.text||'').toLowerCase())
+ let draw
+ el(root,quiz?'Quiz de la semaine':'Bibliothèque de formation','h2')
+ if(!quiz){
+ function docForm(p,b={}){
+ const m=b.meta||{},f=panel(p,b.id?'Publier une nouvelle version':'Ajouter un document'),title=field(f,'Titre',m.title),folder=field(f,'Dossier',m.folder||d.folders[0],d.folders),desc=field(f,'Description',m.description),rank=field(f,'Niveau pour les notifications et le suivi',m.rank,['','Club','Régional']),cat=field(f,'Catégorie',m.cat),season=field(f,'Saison',m.season),pin=check(f,'Épingler',m.pin),req=check(f,'Lecture obligatoire',m.required),upload=attach(f,m),notify=check(f,'Prévenir les arbitres concernés par mail')
+ act(f,'Publier',async()=>{
+ if(!title.value.trim())throw Error('Titre obligatoire')
+ if(notify.checked&&!confirm('Publier et notifier les arbitres concernés ?'))return
+ return save('doc',{id:b.id,meta:{title:title.value.trim(),description:desc.value,rank:rank.value,cat:cat.value.trim(),season:season.value.trim(),folder:folder.value,pin:pin.checked,required:req.checked,...await upload()},notify:notify.checked})
+ },'')
+ }
+ if(boss){
+ const f=panel(root,'Créer un dossier'),path=field(f,'Chemin, par exemple Gestuelle / U13')
+ act(f,'Créer',()=>save('folder',{path:path.value.trim()}));docForm(root)
+ }
+ const bar=html(root,'article','')
+ filter(bar,'text','Rechercher');filter(bar,'folder','Dossier',d.folders)
+ for(let [k,s] of [['rank','Niveau'],['season','Saison'],['cat','Catégorie']])filter(bar,k,s,docs.map(b=>b.meta[k]))
+ filter(bar,'mode','Afficher',['Favoris','Récents','À confirmer',boss?'Archives':''])
+ const list=html(root,'div','')
+ draw=()=>{
+ list.replaceChildren()
+ const mode=filters.mode
+ for(const b of docs.filter(b=>b.active===(mode!=='Archives')).sort((a,b)=>mode==='Récents'?0:Number(!!b.meta.pin)-Number(!!a.meta.pin))){
+ const m=b.meta,id=b.id
+ if(!search(m)||!['rank','season','cat','folder'].every(k=>matches(m,k))||mode==='Favoris'&&!b.fav||mode==='À confirmer'&&(!m.required||b.ack)||mode==='Récents'&&Date.parse(d.today)-Date.parse(b.created)>30*86400000)continue
+ const box=html(list,'article','')
+ el(box,[m.pin?'★':'',!b.opened&&b.active?'Nouveau':'',m.folder,m.rank,m.cat,m.season,'v'+b.ver,date(b.created)].filter(Boolean).join(' · '),'small')
+ el(box,m.title,'h3');if(m.description)el(box,m.description)
+ if(b.active){
+ const opened=async()=>{await call38('open',{id});b.opened=new Date();draw()}
+ if(m.path)act(box,'Télécharger',async()=>{await file(m);await opened()},'')
+ if(m.url){const a=el(box,'Consulter ↗','a');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';a.onclick=()=>run(opened)}
+ act(box,b.fav?'★ Retirer des favoris':'☆ Favori',()=>save('fav',{id}))
+ if(b.ack)el(box,'✓ Lecture confirmée le '+stamp(b.ack))
+ else if(m.required&&!boss)act(box,'Je confirme avoir lu cette version',()=>save('ack',{id}),'').disabled=!b.opened
+ }else media(box,m)
+ if(boss){
+ const group=people.filter(u=>!m.rank||m.rank===u.rank),records=group.map(u=>[u,(d.reads||[]).find(x=>x.doc===id&&x.person===u.uid)])
+ const t=panel(box,'Suivi · '+records.filter(([,r])=>r?.[m.required?'ack':'opened']).length+'/'+group.length+(m.required?' confirmations':' consultations'))
+ for(const [u,r] of records)el(t,u.name+' · '+(r?.ack?'Confirmé '+stamp(r.ack):r?.opened?'Ouvert '+stamp(r.opened):'Non consulté'))
+ if(b.active){
+ if(m.required)act(t,'Relancer',()=>save('remindDoc',{id},'Envoyer un rappel aux arbitres sans confirmation ?'))
+ docForm(box,b);act(box,'Archiver',()=>save('archive',{id},'Archiver cette version ?'),'bad')
+ }
+ }
+ }
+ if(!list.children.length)el(list,'Aucun document pour cette sélection.')
+ }
+ draw();return
+ }
+ function correction(p,q,a){
+ if(a)el(p,'Ta réponse • '+a.map(i=>q.options[i]).join(' / '))
+ el(p,'✓ '+q.correct.map(i=>q.options[i]).join(' / '),'strong')
+ el(p,q.explain);el(p,q.ref,'small')
+ if(/^https:\/\//.test(q.source)){let l=el(p,' · Consulter la source ↗','a');l.href=q.source;l.target='_blank';l.rel='noopener noreferrer'}
+ }
+ const done=runs.filter(r=>r.submitted),week=r=>Date.parse(d.today)-Date.parse(r.week)<604800000
+ const stats=rs=>rs.length+' quiz · '+(rs.length?Math.round(rs.reduce((a,b)=>a+b.score,0)*20/rs.length)+' % de réussite':'aucun résultat')
+ if(!boss){
+ const top=html(root,'article','')
+ el(top,stats(done),'strong')
+ let streak=done.length?1:0
+ while(streak<done.length&&Date.parse(done[streak-1].week)-Date.parse(done[streak].week)===604800000)streak++
+ el(top,[done.length?'🏒 Premier quiz':'',done.some(r=>r.score===5)?'⭐ Sans faute':'',streak>=3?'🔥 '+streak+' semaines de suite':'',done.length>=10?'🏆 Assidu':''].filter(Boolean).join(' · '))
+ if(!runs.some(week))el(top,'Aucun quiz proposé cette semaine.')
+ for(const r of runs){
+ const play=!r.submitted&&week(r),t=panel(root,'Semaine du '+date(r.week)+' · '+(play?'À faire avant lundi':r.submitted?r.score+'/5':'Terminé sans réponse'))
+ t.open=week(r)
+ const fields=r.deck.map((q,i)=>{
+ const b=html(t,'article','');el(b,q.theme,'small');el(b,(i+1)+'. '+q.title,'h3');media(b,q)
+ if(!play){if(r.submitted)el(b,q.ok?'Bonne réponse':'À revoir');correction(b,q,r.answers?.[i]);return}
+ el(b,q.multi?'Plusieurs réponses attendues':'Une réponse attendue','small')
+ return q.options.map(o=>{const a=field(b,o,false,null,q.multi?'checkbox':'radio');a.name='answer38'+i;return a})
+ })
+ if(play)act(t,'Valider mes cinq réponses',()=>{
+ const answers=fields.map(row=>row.flatMap((f,i)=>f.checked?[i]:[]))
+ if(answers.some(a=>!a.length))throw Error('Réponds aux cinq questions.')
+ return save('submit',{id:r.id,answers},'Valider définitivement et afficher le corrigé ?')
+ },'')
+ }
+ return
+ }
+ const current=runs.filter(week),live=bank.filter(x=>x.live),chosen=new Set(filters.selected||d.settings.chosen)
+ el(root,live.length+' questions validées sur '+bank.length+' · '+current.filter(r=>r.submitted).length+'/'+current.length+' réponses cette semaine.')
+ const w=d.weekly
+ if(!w)throw Error('Exécute le script 39_validation.sql dans Supabase.')
+ const approval=w.approval,preview=html(root,'article','')
+ el(preview,'Lundi '+date(w.monday)+' · 8 h à Paris','h3')
+ el(preview,approval?'✓ Validé par '+approval.label+' le '+stamp(approval.approved):'Diffusion bloquée · validation requise','strong').className=approval?'':'warn'
+ if(!d.settings.enabled)el(preview,'Envoi automatique désactivé. Active-le dans Diffusion pour programmer le lundi.')
+ const detail=panel(preview,'Relire la série commune · '+w.snapshot.length+' / 5')
+ detail.open=!approval
+ for(const [i,{q}] of w.snapshot.entries()){
+ const item=html(detail,'article','');el(item,(i+1)+' · '+q.title,'h3')
+ media(item,q);for(const opt of q.options)el(item,opt,'li');correction(item,q)
+ }
+ if(w.snapshot.length!==5)el(detail,'Valide au moins cinq questions dans la banque.')
+ else if(w.can)act(detail,approval?'Retirer la validation':'Valider les cinq questions du '+date(w.monday),()=>{
+ if(chosen.size!==d.settings.chosen.length||d.settings.chosen.some(id=>!chosen.has(id)))throw Error('Enregistre ou annule ta sélection avant de valider la série affichée.')
+ return save(approval?'cancel39':'approve39',{monday:w.monday,snapshot:w.snapshot,approved:approval?.approved},approval?'Bloquer la diffusion de ce lundi ?':'Confirmer les cinq questions et leurs corrigés pour le '+date(w.monday)+' ?')
+ },approval?'bad':'')
+ else el(detail,'Seul le profil Responsable arbitrage peut valider ou retirer cet accord.')
+ const config=panel(root,'Diffusion · '+(d.settings.enabled?'automatique':'automatisation désactivée'))
+ const enabled=check(config,'Lundi à 8 h · rappel vendredi à 8 h · heure de Paris',d.settings.enabled)
+ el(config,'Nécessite le script horaires. La série est commune. Pour la remplacer, coche cinq questions de la banque et enregistre. Cela annule la validation et impose une nouvelle relecture. Clôture dimanche à minuit.')
+ const counter=el(config,'')
+ function count(){counter.textContent=chosen.size?chosen.size+' / 5 sélectionnées':'Série affichée ci-dessus'}
+ count()
+ act(config,'Enregistrer la diffusion',async()=>{filters.selected=undefined;return save('config',{enabled:enabled.checked,chosen:[...chosen]},approval&&chosen.size?'Remplacer la série et annuler son accord ?':'')},'')
+ for(const [op,title] of [['launch','Lancer le quiz de cette semaine'],['remind','Relancer les non-participants']])act(config,title,()=>{filters.selected=undefined;return save(op,{},title+' avec les réglages enregistrés et envoyer les mails ?')})
+ const report=panel(root,'Participation et résultats · '+stats(done))
+ for(const u of people){
+ const rs=done.filter(r=>r.uid===u.uid),now=current.find(r=>r.uid===u.uid)
+ const row=panel(report,u.name+' · '+(!now?'Non invité':now.submitted?now.score+'/5':'En attente'))
+ el(row,stats(rs));for(const r of rs)el(row,date(r.week)+' · '+r.score+'/5 · '+r.deck.filter(q=>!q.ok).map(q=>q.title).join(' • '))
+ }
+ for(const key of ['theme','title']){
+ const statsBox=panel(report,key==='theme'?'Par thème':'Par question'),map=new Map()
+ for(const q of done.flatMap(r=>r.deck)){const a=map.get(q[key])||[0,0];a[0]+=Number(q.ok);a[1]++;map.set(q[key],a)}
+ for(const [k,[a,b]] of map)el(statsBox,k+' · '+a+'/'+b+' bonnes réponses')
+ }
+ function editor(p,x={}){
+ const q=x.q||{},f=panel(p,x.id?'Modifier et repasser en brouillon':'Créer une question')
+ f.ontoggle=()=>{
+ if(!f.open||f.children.length>1)return
+ const fields={}
+ for(const [key,label] of Object.entries({theme:'Thème',level:'Difficulté',title:'Question',explain:'Explication',ref:'Référence',source:'Source HTTPS facultative'}))fields[key]=field(f,label,q[key])
+ el(f,'Renseigne de 2 à 6 choix et coche les bonnes réponses.')
+ const opts=Array.from({length:6},(_,i)=>[field(f,'Choix '+(i+1),q.options?.[i]),check(f,'Correct',q.correct?.includes(i))]),upload=attach(f,q)
+ act(f,'Enregistrer le brouillon',async()=>{
+ const options=[],correct=[]
+ for(const [a,b] of opts)if(a.value.trim()){if(b.checked)correct.push(options.length);options.push(a.value.trim())}
+ if(!correct.length||options.length<2||new Set(options).size!==options.length||correct.length===options.length)throw Error('Vérifie les choix et les réponses correctes.')
+ const meta=Object.fromEntries(Object.entries(fields).map(([k,a])=>[k,a.value.trim()]))
+ if(meta.source&&!/^https:\/\//.test(meta.source))throw Error('Source HTTPS attendue')
+ chosen.delete(x.id);filters.selected=[...chosen]
+ return save('question',{id:x.id,meta:{...meta,options,correct,...await upload()}})
+ })
+ }
+ }
+ editor(root)
+ el(root,'Banque de questions','h2')
+ el(root,'Vérifie les propositions et le règlement en vigueur avant validation. Les corrections restent privées jusqu’à la réponse ou la clôture.')
+ const bar=html(root,'article','')
+ filter(bar,'text','Rechercher');filter(bar,'theme','Thème',bank.map(x=>x.q.theme));filter(bar,'level','Difficulté',bank.map(x=>x.q.level));filter(bar,'status','État',['Brouillon','Validée'])
+ const list=html(root,'div','')
+ draw=()=>{
+ list.replaceChildren()
+ for(const x of bank){
+ const q=x.q,status=x.live?'Validée':'Brouillon'
+ if(!search(q)||!matches(q,'theme')||!matches(q,'level')||!matches({status},'status'))continue
+ const box=panel(list,status+' · '+q.title)
+ el(box,q.theme+' · '+q.level,'small');media(box,q);for(const opt of q.options)el(box,opt,'li')
+ correction(box,q)
+ if(x.live){
+ const a=check(box,'Imposer au prochain lancement',chosen.has(x.id))
+ a.onchange=()=>{if(a.checked&&chosen.size>=5){a.checked=false;notice('Cinq questions maximum',true);return}
+ if(a.checked)chosen.add(x.id);else chosen.delete(x.id);filters.selected=[...chosen];count()}
+ }
+ act(box,x.live?'Retirer du tirage':'Valider pour le tirage',()=>{chosen.delete(x.id);filters.selected=[...chosen];return save('review',{id:x.id,live:!x.live,modified:x.modified})},x.live?'alt':'')
+ editor(box,x)
+ }
+ }
+ draw()
+}
+
+let key40='',seq40=0, inbox40=[],shown40=new Set()
+function partners40(force=false){
+ const select=$('partner40'),day=v('day'),cat=v('cat'),key=[user?.id,role,day,cat,simulation].join('|')
+ if(key===key40&&!force)return
+ key40=key
+ const seq=++seq40
+ select.replaceChildren(new Option('Sans second arbitre',''))
+ $('partnerBox40').hidden=simulation||role!=='Arbitre'
+ $('help40').textContent=''
+ select.disabled=true
+ if(simulation||role!=='Arbitre'||!cat||!day)return
+ $('help40').textContent='Recherche pour '+cat+'…'
+ rpc('names40',{day,cat}).then(list=>{
+ if(seq!==seq40||role!=='Arbitre'||v('day')!==day||v('cat')!==cat)return
+ for(const x of list)select.add(new Option(x.label40,x.uid40))
+ select.disabled=!list.length
+ $('help40').textContent=list.length?'Arbitres éligibles en '+cat+' au '+date(day)+'. Le second devra confirmer sa participation.':'Aucun autre arbitre éligible avec une fiche complète à cette date.'
+ }).catch(()=>{if(seq===seq40){key40='';$('help40').textContent='Liste indisponible. Actualise avant une déclaration à deux.'}})
+}
+function inboxUpdate40(items){
+ if(simulation)return
+ inbox40=items||[]
+ let b=$('pairNav40')
+ if(!b){b=button($('nav'),'Binômes',openPair40,'');b.id='pairNav40'}
+ b.hidden=!inbox40.length;b.textContent='Binômes · '+inbox40.length
+ if(!busy&&!document.querySelector('dialog[open]')&&page!=='newfee'&&inbox40.some(x=>!shown40.has((role==='Arbitre'?'':'alert')+x.source+x.result)))openPair40()
+}
+function openPair40(){
+ if(!inbox40.length||simulation)return
+ const dlg=$('pairDlg40')
+ dlg.replaceChildren()
+ html(dlg,'h2','Arbitrage à deux')
+ if(role!=='Arbitre'){
+ for(const x of inbox40)shown40.add('alert'+x.source+x.result)
+ html(dlg,'p','Tu as une notification de binôme dans ton profil Arbitre.')
+ button(dlg,'Ouvrir le profil Arbitre',()=>{dlg.close();run(()=>load(true,'Arbitre'))},'')
+ button(dlg,'Plus tard',()=>dlg.close());dlg.showModal();return
+ }
+ for(const x of inbox40){
+ shown40.add(x.source+x.result)
+ const box=html(dlg,'article','<strong>'+esc(x.name)+'</strong><p>'+esc(game27(x))+'</p>')
+ function respond(op){
+ run(async()=>{
+ if(op==='yes40'&&!confirm('Confirmer ta participation et transmettre ta feuille d’indemnité de '+money(x.price)+' au responsable arbitrage ?'))return
+ if(op==='no40'&&!confirm('Refuser cette déclaration et en informer le premier arbitre ?'))return
+ try{
+ await rpc(op,{source:x.source})
+ dlg.close();await load()
+ return op==='yes40'?'Ta feuille d’indemnité est en attente de validation.':op==='no40'?'Participation refusée. Aucune indemnité créée.':'Réponse enregistrée.'
+ }catch(err){html(box,'p',esc(err.message)).className='warn';throw err}
+ })
+ }
+ if(x.result==='pending'){
+ html(box,'p','Cet arbitre indique que tu as officié avec lui. Est-ce bien toi ?')
+ html(box,'p',esc([x.kind,x.score||(x.teamA42?x.teamA42+' – '+x.teamB42:'Résultat non renseigné'),x.photos+' pièce(s) commune(s)'].join(' · ')))
+ html(box,'p','<strong>'+money(x.price)+'</strong> · '+(x.direct?'Règlement par la catégorie':'Indemnité club')+'<br>Ta fiche personnelle et les photos du match seront reprises sans nouvel envoi à la table de marque.')
+ button(box,'Oui, envoyer mon indemnité',()=>respond('yes40'),'')
+ button(box,'Non, ce n’était pas moi',()=>respond('no40'),'bad')
+ }else{
+ html(box,'p',x.result==='yes'?'Participation confirmée.':'Participation refusée. Aucune indemnité créée pour ce binôme.')
+ button(box,'J’ai lu',()=>respond('seen40'))
+ }
+ }
+ button(dlg,'Plus tard',()=>dlg.close())
+ dlg.showModal()
+}
+
+function docLabel41(path){
+ const [k,n]=path.split('/').pop().split('.')[0].split('-')
+ if(k==='roster'&&+n>10000&&+n<30000)return 'Roster · équipe '+Math.floor(+n/10000)+' · page '+(+n%10000)
+ return ({match:'Feuille de match',roster:'Roster',report:'Rapport'})[k]+' '+n
+}
+function rosterFile41(name){
+ return name.replace(/^roster-([12])([0-9]{4})[.]/,(_,team,page)=>'roster-Equipe-'+team+'-page-'+Number(page)+'.')
+}
+
+async function refresh42(){
+ const current=user,state=await rpc('read')
+ if(user!==current||role!=='Arbitre'||state.role!==role||page!=='newfee'||draft30||busy)return
+ const active=(state.calls||[]).filter(g=>g.gid&&!g.excluded35&&!g.hidden30&&!state.rows?.some(r=>r.data.gid===g.gid&&!['Refusé','Supprimé'].includes(r.state)))
+ drafts30(active)
+ await match34()
 }

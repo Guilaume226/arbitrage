@@ -7,7 +7,7 @@ const nameOf=x=>x.data.first+' '+x.data.last,season=x=>{let [y,m]=x.data.day.spl
 function notice(s='',bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'warn':''}
 function button(parent,label,fn,style='alt'){let b=document.createElement('button');b.type='button';b.className=style;b.textContent=label;b.onclick=fn;parent.append(b);return b}
 function html(parent,tag,content){let el=document.createElement(tag);el.innerHTML=content;parent.append(el);return el}
-async function run(fn,msg=''){if(busy)return;busy=true;notice('Traitement en cours…');try{let result=await fn();notice(typeof result==='string'?result:msg)}catch(e){console.error(e);notice(e.code==='23505'?'Un dossier existe déjà à cette heure et à ce lieu.':e.message==='Invalid login credentials'?'E-mail ou mot de passe incorrect.':e.message,true)}finally{busy=false}}
+async function run(fn,msg=''){if(busy)return;busy=true;notice('Traitement en cours…');try{let result=await fn();notice(typeof result==='string'?result:msg)}catch(e){console.error(e);notice(e.code==='23505'?'Un dossier existe déjà à cette heure et à ce lieu.':e.message==='Invalid login credentials'?'E-mail ou mot de passe incorrect.':e.message,true)}finally{busy=false;refresh43()}}
 async function rpc(op,p={}){let {data,error}=await api.rpc('arbitrage',{op,p:role?{_active:role,...p}:p});if(error?.message==='Validation impossible'&&['approve','reject'].includes(op)){
  await load();throw Error('Le dossier a déjà été traité. La liste a été actualisée. Consulte son statut dans l’historique.')}
  if(error)throw error;return data}
@@ -292,8 +292,6 @@ async function poll30(){
  try{
  const {data,error}=await api.rpc('feed30',{});if(error||!data?.rev&&data?.rev!==0)return;
  if(data.pending36!=null)badge36(data.pending36);
- const nav34=document.querySelector('[data-tab=planning34]');
- if(nav34&&data.issues!=null){nav34.textContent='Planning et QR'+(data.issues?' ⚠ '+data.issues:'');nav34.title='Absences et signalements à vérifier'}
  const changed=rev30!==null&&rev30!==data.rev;
  if(changed&&page==='newfee'&&role==='Arbitre'&&!draft30&&!busy){await refresh42();rev30=data.rev}
  if(changed&&['home','calendar'].includes(page)&&!busy){
@@ -364,7 +362,8 @@ function calendar23(){
  for(const x of fixtures23){
  if(!x.day?.startsWith(month))continue;
  const key=x.gid||JSON.stringify([x.day,x.hour,x.cat,x.kind,x.place,x.teams].map(v=>fold(v||'')));
- if(!groups.has(key))groups.set(key,{...x,refs:[],pieces31:[],fees35:[]});
+ if(!groups.has(key))groups.set(key,{...x,refs:[],pieces31:[],ids43:[],fees35:[]});
+ if(x.docs31?.length)groups.get(key).ids43.push(x.docs31[0].split('/')[1]);
  if(x.fid35)groups.get(key).fees35.push(x.fid35);
  if(role==='Table')for(const path of x.docs31||[])groups.get(key).pieces31.push({path,who:[x.first,x.last].filter(Boolean).join(' ')})
  groups.get(key).refs.push([x.first,x.last].filter(Boolean).join(' ')||'Nom indisponible')
@@ -389,9 +388,10 @@ function calendar23(){
  const visible=matches.filter(x=>selected23.endsWith('-00')||x.day===selected23);
  if(!visible.length)html(list,'p',selected23.endsWith('-00')?'Aucune rencontre ce mois-ci.':'Aucune rencontre le '+date(selected23)+'.');
  for(const x of visible){
- const item=html(list,'div','');item.className='game23';
+ const item=html(list,'div','');item.className='game23';item.dataset.gid43=x.gid||'';item.dataset.ids43=(x.ids43||[]).join(',');
  html(item,'small',esc(date(x.day)+' · '+x.hour+' · '+x.cat+' · '+x.kind));
  html(item,'b',esc(x.teams));html(item,'div',esc(x.place+(x.score?' · '+x.score:'')));
+ if(role==='Arbitre'&&x.gid&&page==='calendar'){const hit=alerts43.filter(n=>n.kind==='call'&&n.id===x.gid);if(hit.length)refresh43(hit.map(n=>n.token))}
  if(role==='Arbitre')html(item,'p',x.status24==='Convoqué'?'<b>Convocation confirmée</b>':'<b>Ma feuille d’indemnité</b> · '+esc(x.status24));
  else html(item,'p','<b>'+ (x.refs.length>1?'Arbitres':'Arbitre')+'</b> · '+esc(x.refs.join(', ')))
  if(super35&&(x.gid||x.fees35.length)){
@@ -404,6 +404,7 @@ function calendar23(){
  if(!docs.length)html(item,'small',x.kind==='Plateau'?'Plateau · aucune pièce déposée.':'Aucune pièce déposée pour cette rencontre.');
  else{
  const box=html(item,'details','<summary style="cursor:pointer;padding:12px 0;font-weight:700">Documents du match ('+docs.length+')</summary>');
+ box.ontoggle=()=>{if(box.open)refresh43((x.ids43||[]).map(id=>'table/'+id))};
  for(const {path,who} of docs){
  const name=path.split('/').pop(),[kind,no]=name.split('.')[0].split('-');
  const label=docLabel41(path);
@@ -485,6 +486,7 @@ async function load(initial=false,next=role){
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
 ({role,cfg,rows}=state);rates=cfg.rates||{};
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
+ $('panel43').close();$('items43').replaceChildren();alerts43=[];seq43++;$('bell43').hidden=!!simulation;paint43();refresh43();
  $('pairDlg40').close();$('pairDlg40').replaceChildren();inbox40=[];
  $('planning34').replaceChildren();$('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  setFixtures30(state);away28(state);
@@ -504,7 +506,7 @@ async function load(initial=false,next=role){
  profileSaved=state.saved;personal=state.identity||{};fillPersonal();
  if(['Admin','Responsable','Trésorier'].includes(role))button($('nav'),'Statistiques',()=>run(openStats),'').dataset.tab='statistics';
  {
- button($('nav'),role==='Arbitre'?'Mon calendrier':'Calendrier',()=>{calendar23();show('calendar')},'').dataset.tab='calendar';
+ button($('nav'),role==='Arbitre'?'Mon calendrier':'Calendrier',()=>{show('calendar');calendar23()},'').dataset.tab='calendar';
  }
  $('personalForm').closest('article').hidden=role==='Table';
  button($('nav'),role==='Table'?'Mon compte':'Ma fiche',()=>show('personal'),'').dataset.tab='personal';
@@ -557,6 +559,7 @@ function dashboard(){
  const closed=yr!==season22;
  let lot=[...due,...past].filter(x=>x.owner_id===uid&&season(x)===yr),age=Math.floor((Date.now()-Math.min(...lot.map(x=>Date.parse(x.reviewed))))/86400000);
  let group=html($('groups'),'details','<summary><span>'+money(sum(lot))+'</span>'+esc(nameOf(lot[0])+' · '+yr)+'</summary><small>'+lot.length+' à régler · depuis '+age+' j</small>');
+ group.dataset.fees43=lot.map(x=>x.id).join(',');
  if(!closed&&(blocked15.includes(uid)||(role==='Arbitre'&&held15))){
  html(group.querySelector('summary'),'small','Paiement bloqué par l’arbitre').className='warn';
  for(const x of lot)html(group,'p',esc(date(x.data.day)+' · '+x.data.cat+' · '+x.data.teams+' · '+money(x.price)));
@@ -596,6 +599,7 @@ function historyList(){
  for(let x of list){
  let d=x.data,p=x.payment,cls={'Validé':'','Payé':'paid','En attente':'wait','Refusé':'bad'}[x.state]||'';
  let el=html($('entries'),'details','<summary><span>'+money(x.price)+'</span>'+esc(d.cat+' · '+d.kind)+'<small>'+esc(date(d.day)+' · '+nameOf(x))+'</small><small>'+esc(d.teams)+'</small><div class="tag '+cls+'">'+esc(x.state)+'</div></summary>');
+ el.dataset.item43=x.id;el.ontoggle=()=>{if(el.open&&role==='Arbitre'){const n=alerts43.find(a=>a.kind==='fee'&&a.id===x.id);if(n)refresh43([n.token])}};
  for(let line of ['Dossier '+x.id.slice(0,8)+' · déposé le '+stamp(x.created),d.hour+' · '+d.place+(d.score?' · '+d.score:''),'Licence '+d.lic+' · '+d.pay,d.note,d.incident?'Rapport d’incident joint':'',x.reason,x.reviewed?'Décision le '+stamp(x.reviewed):'',x.requested?'Paiement demandé le '+stamp(x.requested):'',p?'Réglé le '+date(p.date)+' · '+p.mode+' '+p.ref+' · lot '+p.id.slice(0,8):''])if(line)html(el,'p',esc(line));
  if(x.charge_category&&role!=='Arbitre')html(el,'p',esc('Budget '+d.cat+' · '+money(x.price)+' à déduire. Paiement intégral par le club.'));
  if(d.teamA42&&d.teamB42&&!d.score)html(el,'p',esc(d.teamA42+' – '+d.teamB42));
@@ -1060,6 +1064,7 @@ async function track27(){
  if(conflicts.length)html(root,'p',conflicts.length+' remplacement(s) à organiser').className='red28';
  for(const x of conflicts){
  const box=html(root,'article','<b>'+esc(game27(x.game))+'</b><p>'+esc(x.name)+' · indisponible</p>');
+ box.dataset.item43=x.iid;
  const candidates=rows.filter(r=>available(r)&&game27(r.game)===game27(x.game));
  if(candidates.length){
  const pick=html(box,'label','Remplaçant ayant répondu oui<select><option value="">Choisir un arbitre</option></select>').lastChild;
@@ -1083,7 +1088,7 @@ async function track27(){
  if(x.cancelled)html(item,'p','Match annulé').className='warn';else manage30(item,x)
  }
  if(x.cancelled)continue;
- const box=groups.get(key);
+ const box=groups.get(key);html(box,'span','').dataset.item43=x.iid;
  if(x.replaced){html(box,'p',esc(x.name)+' · Remplacé');continue}
  if(available(x)&&!conflicts.some(y=>game27(y.game)===key)){
  const check=html(box,'label','<input type=checkbox> Retenir '+esc(x.name)+' · Oui').firstChild;check.value=x.iid;
@@ -1189,7 +1194,7 @@ async function guest32(){
  if(locked)return;locked=true;root.textContent='Vérification…';
  try{
  const {error,data}=await db.rpc('tournament32',{ticket,sheet});if(error||!data)throw Error();
- root.replaceChildren();html(root,'h2','V42 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
+ root.replaceChildren();html(root,'h2','V43 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
  for(const x of data.list||[]){
  const card=html(root,'article','<strong>'+esc(x.name)+' · '+esc(x.hour)+'</strong>');
  if(x.paid)html(card,'p','✓ Payé · '+esc(stamp(x.paid)));
@@ -1261,7 +1266,7 @@ async function planning34(open){
  if(alerts.length)html(root,'p',alerts.length+' rencontre(s) à vérifier • absence, signalement, montant ou feuille manquante').className='warn';
  if(!plans.length)html(root,'p','Aucune rencontre créée dans ce planning. Les déclarations libres restent dans le suivi des feuilles d’indemnité.');
  for(const g of plans.sort((a,b)=>Number(alerts.includes(b))-Number(alerts.includes(a)))){
- const box=html(root,'details','<summary>'+esc((alerts.includes(g)?'⚠ ':'')+game27(g))+'</summary>');box.open=g.gid===open;
+ const box=html(root,'details','<summary>'+esc((alerts.includes(g)?'⚠ ':'')+game27(g))+'</summary>');box.dataset.item43=g.gid;box.open=g.gid===open;
  html(box,'p',esc(g.type34+' · '+routes34[g.route]+' · '+money(g.rate)+' par arbitre'));
  const area38=html(box,'div','');drawLive38(area38,g);views.set(g.gid,area38);
  if(!g.expired){
@@ -1358,7 +1363,7 @@ async function guest34(){
  const expanded=root.querySelector('details')?.open;
  prev=sig;root.replaceChildren();
  const g={...data.game,...data};
- html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V42 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
+ html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V43 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
  if(!g.active)html(root,'p','Consultation seule avant le jour de la rencontre.');
  if(change34.status)feedback='Déclaration enregistrée.';
  if(feedback)html(root,'p',esc(feedback));
@@ -1586,7 +1591,8 @@ async function call38(op,p={}){
 }
 function tabs38(root){
  const bar=html(root,'div','');bar.className='bar38'
- for(const [t,name] of [['docs','Documents'],['quiz','Quiz hebdo'],['','Parcours']])button(bar,name,()=>run(()=>t?learnOpen38(t):courses27()))
+ for(const [t,name] of [['docs','Documents'],['quiz','Quiz hebdo'],['','Parcours']])button(bar,name,()=>run(()=>t?learnOpen38(t):courses27())).dataset.train43=t
+ paint43()
 }
 async function learnOpen38(tab,filters={}){
  const root=$('training27'),who=user,as=role,d=await call38('list')
@@ -1661,7 +1667,7 @@ async function learnOpen38(tab,filters={}){
  for(const b of docs.filter(b=>b.active===(mode!=='Archives')).sort((a,b)=>mode==='Récents'?0:Number(!!b.meta.pin)-Number(!!a.meta.pin))){
  const m=b.meta,id=b.id
  if(!search(m)||!['rank','season','cat','folder'].every(k=>matches(m,k))||mode==='Favoris'&&!b.fav||mode==='À confirmer'&&(!m.required||b.ack)||mode==='Récents'&&Date.parse(d.today)-Date.parse(b.created)>30*86400000)continue
- const box=html(list,'article','')
+ const box=html(list,'article','');box.dataset.item43=id
  el(box,[m.pin?'★':'',!b.opened&&b.active?'Nouveau':'',m.folder,m.rank,m.cat,m.season,'v'+b.ver,date(b.created)].filter(Boolean).join(' · '),'small')
  el(box,m.title,'h3');if(m.description)el(box,m.description)
  if(b.active){
@@ -1826,7 +1832,7 @@ function inboxUpdate40(items){
  inbox40=items||[]
  let b=$('pairNav40')
  if(!b){b=button($('nav'),'Binômes',openPair40,'');b.id='pairNav40'}
- b.hidden=!inbox40.length;b.textContent='Binômes · '+inbox40.length
+ b.hidden=!inbox40.length;b.textContent='Binômes';badge43(b,inbox40.length)
  if(!busy&&!document.querySelector('dialog[open]')&&page!=='newfee'&&inbox40.some(x=>!shown40.has((role==='Arbitre'?'':'alert')+x.source+x.result)))openPair40()
 }
 function openPair40(){
@@ -1885,3 +1891,99 @@ async function refresh42(){
  drafts30(active)
  await match34()
 }
+
+let alerts43=[],seq43=0,error43=false
+const areas43={docs:'training27',quiz:'training27',review:'training27',call:'calendar',change:'calendar',table:'calendar',fee:'home',check:'home',pay:'home',memo:'planning34',absence:'planning34',reply:'scout',replace:'scout',pair:'pairNav40',signup:'admin'}
+const weight43=x=>x.kind==='signup'?parseInt(x.info,10)||1:1
+function badge43(b,n){
+ if(!b)return
+ b.querySelectorAll('.dot43').forEach(el=>el.remove())
+ if(n)html(b,'span',String(n)).className='dot43'
+}
+function paint43(){
+ const b=$('bell43')
+ if(b.hidden)return
+ const count=alerts43.reduce((n,x)=>n+weight43(x),0)
+ badge43(b,count)
+ b.setAttribute('aria-label','Notifications · '+count)
+ b.title=error43?'Actualisation impossible':'Notifications · '+count
+ b.classList.toggle('failed43',error43)
+ for(const t of new Set(Object.values(areas43))){
+ if(t==='admin')continue
+ badge43(t==='pairNav40'?$(t):document.querySelector('#nav [data-tab="'+t+'"]'),alerts43.filter(x=>areas43[x.kind]===t).length)
+ }
+ for(const s of ['docs','quiz'])badge43(document.querySelector('[data-train43="'+s+'"]'),alerts43.filter(x=>x.kind===s||s==='quiz'&&x.kind==='review').length)
+ if($('panel43').open)render43()
+}
+async function refresh43(marks=[]){
+ if(!role||!user||simulation||$('bell43').hidden)return
+ const seq=++seq43,person=user.id,r=role
+ try{
+ const {data,error}=await api.rpc('bell43',{profile43:r,marks43:marks})
+ if(error||!Array.isArray(data))throw Error()
+ if(seq!==seq43||person!==user?.id||role!==r)return
+ alerts43=data;error43=false
+ if(role==='Admin')badge36(data.filter(x=>x.kind==='signup').reduce((n,x)=>n+weight43(x),0))
+ }catch{if(seq!==seq43)return;error43=true}
+ paint43()
+}
+function render43(){
+ const p=$('items43');p.replaceChildren()
+ const rows=alerts43
+ $('role43').textContent=roleLabel(role)
+ if(error43)html(p,'p','Actualisation impossible. Vérifie la connexion et la migration V43.').className='warn'
+ if(!rows.length&&!error43)html(p,'p','Tout est à jour.')
+ for(const [label,group] of [['À traiter',rows.filter(x=>!x.token)],['Nouveautés',rows.filter(x=>x.token)]]){
+ if(!group.length)continue
+ html(p,'h3',label)
+ for(const x of group){
+ const btn=button(p,'',()=>{if(busy)return;$('panel43').close();run(()=>go43(x))},'link43')
+ btn.innerHTML='<strong>'+esc(x.title)+'</strong><small>'+esc([date(x.day43),x.info].filter(Boolean).join(' · '))+'</small>'
+ }
+ }
+ const tokens=rows.map(x=>x.token).filter(Boolean)
+ if(tokens.length)button(p,'Marquer les nouveautés comme lues',()=>refresh43(tokens))
+}
+function focus43(el){
+ if(!el)return
+ if(el.tagName==='DETAILS')el.open=true
+ el.classList.add('focus43');el.scrollIntoView({block:'center'})
+ setTimeout(()=>el.classList.remove('focus43'),3500)
+}
+async function go43(x){
+ const k=x.kind,el=()=>document.querySelector('[data-item43="'+x.id+'"]')
+ if(page==='newfee'&&!confirm('Quitter la saisie en cours pour ouvrir cette notification ?'))return
+ if(['quiz','review','docs'].includes(k)){
+ await learnOpen38(k==='docs'?'docs':'quiz')
+ if(k==='docs')focus43(el())
+ }else if(k==='memo'||k==='absence'){
+ await planning34(x.id);focus43(el())
+ }else if(k==='replace'||k==='reply'){
+ $('nav').querySelector('[data-tab=scout]').click();await track27()
+ focus43(el()||$('track27'))
+ }else if(k==='change'){
+ await rpc('seen30',{ids:[x.id]});await load();selected23=x.day43;query23='';calendar23();show('calendar')
+ html($('calendar'),'p',esc(x.title+' · '+x.info)).scrollIntoView({block:'center'})
+ }else{
+ await load()
+ if(k==='signup')open36()
+ else if(k==='pair'){
+ if(inbox40.length){inbox40.sort((a,b)=>Number(b.source===x.id)-Number(a.source===x.id));openPair40()}
+ }else if(k==='call'||k==='table'){
+ selected23=x.day43;query23='';calendar23();show('calendar')
+ const card=all('#calendar .game23').find(e=>e.dataset.gid43===x.id||e.dataset.ids43?.split(',').includes(x.id))
+ if(k==='table'&&card?.querySelector('details'))card.querySelector('details').open=true
+ focus43(card||$('calendar'))
+ }else{
+ show('home');$('season').value=$('search').value=$('filter').value='';historyList()
+ const group=all('#groups details').find(e=>e.dataset.fees43?.split(',').includes(x.id))
+ focus43(k==='pay'?group||el():el())
+ }
+ }
+ if(x.token)await refresh43([x.token])
+}
+$('bell43').onclick=()=>{render43();$('panel43').showModal();refresh43()}
+$('close43').onclick=()=>$('panel43').close()
+$('refresh43').onclick=()=>refresh43()
+setInterval(()=>{if(!document.hidden&&!busy)refresh43()},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh43()})

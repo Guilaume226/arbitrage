@@ -486,7 +486,7 @@ async function load(initial=false,next=role){
  if(initial){$('search').value=$('filter').value=$('season').value='';$('sheet').reset();for(let k of ['entries','balance','groups','accounts','grid','log'])$(k).replaceChildren()}
 ({role,cfg,rows}=state);rates=cfg.rates||{};
  $('login').hidden=true;$('signup').hidden=true;$('forgotForm').hidden=true;$('recoveryForm').hidden=true;$('accountSecurity').hidden=simulation;$('changePasswordForm').reset();$('nav').hidden=false;$('out').hidden=simulation;$('who').textContent=[state.superAdmin&&role==='Admin'?'Super Admin':roleLabel(role),[state.identity?.first,state.identity?.last].filter(Boolean).join(' ')||'Identité à compléter',state.identity?.lic?'Licence n° '+state.identity.lic:'Licence non renseignée'].join(' · ');
- $('panel43').close();$('items43').replaceChildren();alerts43=[];seq43++;$('bell43').hidden=!!simulation;paint43();refresh43();
+ $('reader45').close();$('memo44').close();$('panel43').close();$('items43').replaceChildren();alerts43=[];seq43++;$('bell43').hidden=!!simulation;paint43();refresh43();
  $('pairDlg40').close();$('pairDlg40').replaceChildren();inbox40=[];
  $('planning34').replaceChildren();$('nav').replaceChildren();let root=role==='Admin'?'admin':'home';
  setFixtures30(state);away28(state);
@@ -542,6 +542,7 @@ function dashboard(){
  let due=current.filter(x=>x.state==='Validé'),wait=current.filter(x=>x.state==='En attente'),paid=current.filter(x=>x.state==='Payé');
  $('balance').innerHTML='<div class=hero><div>'+(role==='Arbitre'?'Ma cagnotte':'Total à régler')+' · '+season22+'</div><strong>'+money(sum(due))+'</strong><small>'+due.length+' indemnité(s) validée(s) · '+money(sum(paid))+' versés</small>'+(role==='Trésorier'?'':'<small>'+wait.length+' dossier(s) à vérifier · '+money(sum(wait))+' en attente</small>')+'</div>';
  const hero=$('balance').firstChild;
+ if(role==='Arbitre')button(hero,'Accès rapide arbitrage',memo44,'');
  html(hero,'small','Clôture le 30 juin '+season22.slice(-4)+'. Le solde restant est réservé à la licence de la saison suivante.');
  for(const yr of [...new Set(past.map(season))].sort().reverse())html($('balance'),'article','<b>'+yr+' · '+money(sum(past.filter(x=>season(x)===yr)))+'</b><br>Réservé à la licence '+next22(yr)+' · à confirmer par la trésorerie.');
  if(role==='Arbitre'){
@@ -830,11 +831,6 @@ $('add').onclick=()=>{let c=prompt('Nom de la catégorie')?.trim();if(c&&/^[\p{L
 function roleLabel(r){return r==='Table'?'Référent table de marque':r==='Responsable'?'Responsable arbitrage':r}
 function hasRefRole(u){return u.confirmed&&u.profil!=='Suspendu'&&u.profil!=='Non activé'&&u.roles.includes('Responsable')}
 function admin(state){
- $('routing23').replaceChildren();
- for(const [key,title] of [['r','Responsables arbitrage'],['t','Trésoriers'],['tablemail','Référents table de marque'],['cc','Super Admin en copie']]){
- const row=html($('routing23'),'p','<b>'+title+'</b><br>'+esc(cfg[key]?.split(';').join(' · ')||(key==='cc'?'Compte confirmé introuvable':'Aucun compte actif. Envoi au Super Admin.')));
- if(!cfg[key])row.className='warn';
- }
  for(let k of ['seuil','delai'])$(k).value=cfg[k]??'';
  $('mails').replaceChildren();for(let x of state.mailhistory||[]){let line=html($('mails'),'p',esc(stamp(x.created)+' · '+({request36:'Nouvelle inscription',accept36:'Inscription validée',decline36:'Inscription refusée',schedule30:'Changement de match',away29:'Alerte indisponibilité',cancel29:'Annulation de convocation',call28:'Convocation',invite27:'Disponibilité',summary27:'Récapitulatif invitations',submit:'Arbitrage',table:'Table de marque',validated:'Trésorerie',request:'Demande',pay:'Paiement',approve:'Validation',reject:'Refus'}[x.action]||x.action)+' · '+x.dest+(x.copie?' · Cc '+x.copie:'')+' · '+x.statut));if(!['schedule30','away29','cancel29','call28','invite27','summary27'].includes(x.action)&&state.roles.includes('Responsable')&&!['Accepté par Resend','Accepté par Outlook'].includes(x.statut)&&!x.statut?.startsWith('En cours'))button(line,'Préparer le mail Outlook (.eml)',()=>run(()=>draft(x.id),'Ouvre le fichier .eml et vérifie les pièces avant envoi.'))}
  $('grid').replaceChildren();for(let [c,a] of Object.entries(rates))addRate(c,a);
@@ -1023,11 +1019,26 @@ async function courses27(){
  const owner=role==='Arbitre',root=$('training27');root.replaceChildren();
  const data=simulation?[{name:'Camille TEST',course:{rank:'Club',initial:'2024-09-01'}}]:await rpc('courses27');
  show('training27');if(!simulation)tabs38(root);
- html(root,'h2',owner?'Ma formation':'Formations des arbitres');
+ if(!owner)html(root,'h2','Formations des arbitres');
  if(!data.length)html(root,'p','Aucun arbitre actif.');
  for(const row of data){
  const c=row.course,box=html(root,owner?'article':'details',owner?'':'<summary>'+esc(row.name)+' · '+esc(c.rank||'À renseigner')+'</summary>');
- if(owner||simulation){
+ if(owner){
+ box.className='course451'
+ html(box,'h3','Ma formation')
+ html(box,'p','Niveau · <b>'+esc(c.rank||'Non renseigné')+'</b>')
+ html(box,'p','Formation initiale · '+(date(c.initial)||'Non renseignée'))
+ for(const t of c.more||[]){
+ const card=html(root,'article','')
+ card.className='course451'
+ html(card,'h3','Formation complémentaire')
+ html(card,'p',date(t.day)+' · '+esc(t.title))
+ }
+ if(!c.more?.length)html(root,'p','Aucune formation complémentaire enregistrée.').className='hint451'
+ html(root,'p','Pour une correction, contacte le responsable arbitrage.').className='hint451'
+ continue
+ }
+ if(simulation){
  html(box,'p','Niveau · <b>'+esc(c.rank||'Non renseigné')+'</b>');
  html(box,'p','Formation initiale · '+(date(c.initial)||'Non renseignée'));
  html(box,'h3','Formations complémentaires');
@@ -1194,7 +1205,7 @@ async function guest32(){
  if(locked)return;locked=true;root.textContent='Vérification…';
  try{
  const {error,data}=await db.rpc('tournament32',{ticket,sheet});if(error||!data)throw Error();
- root.replaceChildren();html(root,'h2','V43 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
+ root.replaceChildren();html(root,'h2','V45.2 · Règlements '+esc(data.cat)+' · '+esc(date(data.day)));
  for(const x of data.list||[]){
  const card=html(root,'article','<strong>'+esc(x.name)+' · '+esc(x.hour)+'</strong>');
  if(x.paid)html(card,'p','✓ Payé · '+esc(stamp(x.paid)));
@@ -1363,7 +1374,7 @@ async function guest34(){
  const expanded=root.querySelector('details')?.open;
  prev=sig;root.replaceChildren();
  const g={...data.game,...data};
- html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V43 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
+ html(root,'article','<img width=48 alt="CHAR" src="icon-192.png"><small> CHAR · V45.2 · Responsable d’équipe</small><h1>'+esc(g.teams)+'</h1><p>'+esc(g.cat+' · '+date(g.day)+' · '+g.hour+' · '+g.place)+'</p><b>'+esc(routes34[g.route])+'</b>');
  if(!g.active)html(root,'p','Consultation seule avant le jour de la rencontre.');
  if(change34.status)feedback='Déclaration enregistrée.';
  if(feedback)html(root,'p',esc(feedback));
@@ -1590,6 +1601,7 @@ async function call38(op,p={}){
  return data
 }
 function tabs38(root){
+ button(root,'Accès rapide arbitrage',memo44,'');
  const bar=html(root,'div','');bar.className='bar38'
  for(const [t,name] of [['docs','Documents'],['quiz','Quiz hebdo'],['','Parcours']])button(bar,name,()=>run(()=>t?learnOpen38(t):courses27())).dataset.train43=t
  paint43()
@@ -1614,8 +1626,7 @@ async function learnOpen38(tab,filters={}){
  return a
  },check=(p,s,on=false)=>field(p,s,on,null,'checkbox'),
  media=(p,m)=>{
- if(m.url&&m.url.startsWith('https://')){const a=el(p,'Ouvrir le lien ↗','a');a.href=m.url;a.rel='noopener noreferrer';a.target='_blank'}
- if(m.path)act(p,'Télécharger le support',()=>file(m))
+ controls45(p,m)
  },file=async m=>{
  const {data,error}=await api.storage.from('char-formation').download(m.path)
  if(error)throw Error(error.message)
@@ -1659,21 +1670,20 @@ async function learnOpen38(tab,filters={}){
  const bar=html(root,'article','')
  filter(bar,'text','Rechercher');filter(bar,'folder','Dossier',d.folders)
  for(let [k,s] of [['rank','Niveau'],['season','Saison'],['cat','Catégorie']])filter(bar,k,s,docs.map(b=>b.meta[k]))
- filter(bar,'mode','Afficher',['Favoris','Récents','À confirmer',boss?'Archives':''])
+ filter(bar,'mode','Afficher',['Favoris','Récents','À confirmer',boss?'À actualiser':'',boss?'Archives':''])
  const list=html(root,'div','')
  draw=()=>{
  list.replaceChildren()
  const mode=filters.mode
  for(const b of docs.filter(b=>b.active===(mode!=='Archives')).sort((a,b)=>mode==='Récents'?0:Number(!!b.meta.pin)-Number(!!a.meta.pin))){
  const m=b.meta,id=b.id
- if(!search(m)||!['rank','season','cat','folder'].every(k=>matches(m,k))||mode==='Favoris'&&!b.fav||mode==='À confirmer'&&(!m.required||b.ack)||mode==='Récents'&&Date.parse(d.today)-Date.parse(b.created)>30*86400000)continue
+ if(mode==='À actualiser'&&!old44(m)||!search(m)||!['rank','season','cat','folder'].every(k=>matches(m,k))||mode==='Favoris'&&!b.fav||mode==='À confirmer'&&(!m.required||b.ack)||mode==='Récents'&&Date.parse(d.today)-Date.parse(b.created)>30*86400000)continue
  const box=html(list,'article','');box.dataset.item43=id
  el(box,[m.pin?'★':'',!b.opened&&b.active?'Nouveau':'',m.folder,m.rank,m.cat,m.season,'v'+b.ver,date(b.created)].filter(Boolean).join(' · '),'small')
- el(box,m.title,'h3');if(m.description)el(box,m.description)
+ el(box,m.title,'h3');if(old44(m))el(box,'Ancienne saison · validité à confirmer').className='warn';if(m.description)el(box,m.description)
  if(b.active){
  const opened=async()=>{await call38('open',{id});b.opened=new Date();draw()}
- if(m.path)act(box,'Télécharger',async()=>{await file(m);await opened()},'')
- if(m.url){const a=el(box,'Consulter ↗','a');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';a.onclick=()=>run(opened)}
+ controls45(box,m,opened)
  act(box,b.fav?'★ Retirer des favoris':'☆ Favori',()=>save('fav',{id}))
  if(b.ack)el(box,'✓ Lecture confirmée le '+stamp(b.ack))
  else if(m.required&&!boss)act(box,'Je confirme avoir lu cette version',()=>save('ack',{id}),'').disabled=!b.opened
@@ -1893,7 +1903,7 @@ async function refresh42(){
 }
 
 let alerts43=[],seq43=0,error43=false
-const areas43={docs:'training27',quiz:'training27',review:'training27',call:'calendar',change:'calendar',table:'calendar',fee:'home',check:'home',pay:'home',memo:'planning34',absence:'planning34',reply:'scout',replace:'scout',pair:'pairNav40',signup:'admin'}
+const areas43={season44:'training27',docs:'training27',quiz:'training27',review:'training27',call:'calendar',change:'calendar',table:'calendar',fee:'home',check:'home',pay:'home',memo:'planning34',absence:'planning34',reply:'scout',replace:'scout',pair:'pairNav40',signup:'admin'}
 const weight43=x=>x.kind==='signup'?parseInt(x.info,10)||1:1
 function badge43(b,n){
  if(!b)return
@@ -1912,7 +1922,7 @@ function paint43(){
  if(t==='admin')continue
  badge43(t==='pairNav40'?$(t):document.querySelector('#nav [data-tab="'+t+'"]'),alerts43.filter(x=>areas43[x.kind]===t).length)
  }
- for(const s of ['docs','quiz'])badge43(document.querySelector('[data-train43="'+s+'"]'),alerts43.filter(x=>x.kind===s||s==='quiz'&&x.kind==='review').length)
+ for(const s of ['docs','quiz'])badge43(document.querySelector('[data-train43="'+s+'"]'),alerts43.filter(x=>x.kind===s||s==='quiz'&&x.kind==='review'||s==='docs'&&x.kind==='season44').length)
  if($('panel43').open)render43()
 }
 async function refresh43(marks=[]){
@@ -1953,6 +1963,7 @@ function focus43(el){
 async function go43(x){
  const k=x.kind,el=()=>document.querySelector('[data-item43="'+x.id+'"]')
  if(page==='newfee'&&!confirm('Quitter la saisie en cours pour ouvrir cette notification ?'))return
+ if(k==='season44')return learnOpen38('docs',{mode:'À actualiser'})
  if(['quiz','review','docs'].includes(k)){
  await learnOpen38(k==='docs'?'docs':'quiz')
  if(k==='docs')focus43(el())
@@ -1987,3 +1998,224 @@ $('close43').onclick=()=>$('panel43').close()
 $('refresh43').onclick=()=>refresh43()
 setInterval(()=>{if(!document.hidden&&!busy)refresh43()},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh43()})
+
+function old44(m){return /^\d{4}/.test(m.season||'')&&Number(m.season.slice(0,4))<Number(statSeason(today()).slice(0,4))}
+function memo44(){
+ const dlg=$('memo44'),links={"report": "https://www.hockeyfrance.com/wp-content/uploads/2026/11/rapport-incident-2026_27.docx", "cirj": "https://www.hockeyfrance.com/wp-content/uploads/2026/05/05-Reglement-CIRJ-2026.27_VF.pdf#page=3", "sanction": "https://www.hockeyfrance.com/wp-content/uploads/2026/05/05-Reglement-CIRJ-2026.27_VF.pdf#page=17", "notice": "https://nord-est.ffhg.org/wp-content/uploads/DocZNE_CIRJ_2025_2026.pdf#page=11", "codes": "https://nord-est.ffhg.org/wp-content/uploads/DocZNE_CIRJ_2025_2026.pdf#page=15", "guide": "https://nord-est.ffhg.org/wp-content/uploads/DocZNE_CIRJ_2025_2026.pdf", "fr": "https://www.hockeyfrance.com/wp-content/uploads/2026/07/2026-27_IIHF_Rulebook_FR__09062026-vf_compressed.pdf", "en": "https://www.hockeyfrance.com/wp-content/uploads/2026/07/2026-27_IIHF_Rulebook__09062026-v1-1_compressed.pdf", "signals": "https://www.hockeyfrance.com/wp-content/uploads/2026/07/2026-27_IIHF_Rulebook_FR__09062026-vf_compressed.pdf#page=235", "minor": "https://www.hockeyfrance.com/wp-content/uploads/2026/07/2026-27_IIHF_Rulebook_FR__09062026-vf_compressed.pdf#page=264", "misconduct": "https://www.hockeyfrance.com/wp-content/uploads/2026/07/2026-27_IIHF_Rulebook_FR__09062026-vf_compressed.pdf#page=269", "shot": "https://www.hockeyfrance.com/wp-content/uploads/2026/07/2026-27_IIHF_Rulebook_FR__09062026-vf_compressed.pdf#page=68", "ras": "https://www.hockeyfrance.com/wp-content/uploads/2026/11/06-Reglement-AS-2026.27_VF1.pdf", "young": "https://www.hockeyfrance.com/wp-content/uploads/2026/09/FFHG-2026.2027_CAHIER-DES-CHARGES-U9_U11_U13-vFinale.pdf", "five": "https://www.hockeyfrance.com/wp-content/uploads/2026/09/FFHG-2026.2027_-CAHIER-DES-CHARGES-Rencontres-U15-U18-et-U20-Championnat-de-France-Hockey-5x5-vFinale.pdf", "three": "https://www.hockeyfrance.com/wp-content/uploads/2026/09/FFHG-2026.2027_-CAHIER-DES-CHARGES-Hockey-3x3-U15-U18-U20-et-Senior-feminin-vFinale.pdf#page=4", "fair": "https://www.hockeyfrance.com/wp-content/uploads/2026/09/FFHG-2026.2027_-CAHIER-DES-CHARGES-FairPlayZir-vFinale.pdf", "roster": "https://www.hockeyfrance.com/wp-content/uploads/2023/09/08b-Bordereau-de-composition-NB-11.09.2023.pdf", "chrono": "https://www.hockeyfrance.com/wp-content/uploads/2014/09/files_Conversion_Temps_Chrono.pdf", "hockeynet": "https://www.hockeyfrance.com/wp-content/uploads/2023/02/Guide-Hockeynet-FFHG-AURA-2023.02.22.pdf", "tools": "https://www.hockeyfrance.com/presentation/documentation/documents-utiles/", "rules": "https://www.hockeyfrance.com/la-federation/publications-officielles/statuts-et-reglements/", "zone": "https://nord-est.ffhg.org/cirj/cirj/"}
+ dlg.replaceChildren()
+ const head=html(dlg,'div','<b>Accès rapide arbitrage</b><small>Mémo bord de glace · 2026–2027</small>')
+ head.className='head44'
+ head.prepend(button(document.createDocumentFragment(),'Fermer',()=>dlg.close()))
+ if(old44({season:'2026-2027'}))html(dlg,'p','Mémo d’une saison précédente. Vérifie les textes actualisés avant utilisation.').className='warn'
+ const find=html(dlg,'label','Rechercher une fiche<input type=search placeholder="U13, rapport, crosse…">').lastChild
+ const fold=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ const area=html(dlg,'div','')
+ function card(title,parts,refs=[]){
+ const box=html(area,'details','<summary>'+esc(title)+'</summary>')
+ for(const part of parts)html(box,'p',esc(part))
+ for(const [key,name] of refs){
+ if(['guide','notice','advice','annex','codes'].includes(key)||/\.(pdf|docx)(#|$)/i.test(links[key]||'')){
+ button(box,name,async()=>{
+ let doc
+ try{doc=(await call38('list')).docs.find(d=>d.active&&(d.meta.key45===key||(!['guide','notice','advice','annex','codes'].includes(key)&&d.meta.key44===key)))}catch{}
+ if(!dlg.open)return
+ if(doc)return view45(doc.meta,()=>call38('open',{id:doc.id}))
+ if(['guide','notice','advice','annex','codes'].includes(key)){if(!box.querySelector('.missing45'))html(box,'p','Document indisponible. Demande au responsable arbitrage de vérifier le catalogue CIRJ.').className='missing45';return}
+ view45({title:name,url:links[key],key44:key})
+ });continue}
+ const a=html(box,'a',esc(name)+' ↗');a.href=links[key];a.target='_blank';a.rel='noopener noreferrer'
+ }
+ return box
+ }
+ const warning='Consignes Zone Nord-Est, décembre 2026 · couverture 2026-2027, pieds de page 2025-2026. Vérifie le destinataire avant transmission.'
+ const send=(title,lines,mail,subject,body,refs=[])=>{
+ const box=card(title,lines,refs)
+ html(box,'small',esc(mail))
+ const a=html(box,'a','Préparer le mail');a.href='mailto:'+mail+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent('Bonjour,\n\n'+body+'\n\nCordialement,\n[Nom et prénom]')
+ html(box,'small','Le brouillon s’ouvre dans ta messagerie. Complète-le, ajoute les pièces, puis vérifie avant envoi.')
+ }
+ const guide45=card('Mode d’emploi · rapport d’incident',[
+ '1. Dès la fin du match, vérifie les numéros, la période et le temps de jeu avec la table. La règle et son alinéa doivent être cohérents sur la notification, la feuille de match et le rapport.',
+ '2. Remets la notification au représentant du club et demande sa signature. Photographier les deux faces permet de garder une copie. En cas de refus, indique-le sur le document. Sans imprimé officiel, le guide prévoit deux exemplaires de l’annexe 2.',
+ '3. Décris les faits dans l’ordre. Où te trouvais-tu ? Quelle était la trajectoire des joueurs ? Décris le geste, son intensité, le point de contact et les conséquences visibles. Reproduis les propos exacts. Évite les suppositions et les diagnostics.',
+ '4. Précise la sanction, la sortie du joueur et la suite du jeu. Relis le dossier avec ton binôme.',
+ '5. Vérifie le destinataire. Pour la CIRJ Nord-Est, prépare les pièces en PDF et envoie le dossier sous 48 h. Le dépôt des photos dans CHAR ne fait pas cet envoi.',
+ 'Guide de décembre 2026. La couverture indique 2026-2027 et les pieds de page 2025-2026. Confirme la validité des modèles avec le responsable arbitrage.'
+ ],[['guide','Guide complet · 17 pages'],['advice','Conseils de rédaction'],['notice','Notification'],['annex','Rapport PDF'],['report','Modèle Word'],['codes','Tableau des infractions']])
+ html(guide45,'h3','Avant l’envoi · liste temporaire')
+ for(const label of ['Rapport complété en PDF','Feuille de match lisible en PDF','Notification recto verso en PDF avec signature ou mention du refus','Téléphone et e-mail de l’arbitre','Commission et délai vérifiés'])html(guide45,'label','<input type="checkbox" style="width:auto"> '+esc(label)).style.display='block'
+ send('Rapport disciplinaire · CIRJ Nord-Est',[
+ 'Pour un match de catégorie B relevant de la Zone Nord-Est, envoie le dossier sous 48 h. Le guide cite les U11, U13, U15, U18 championnat de France et les loisirs Trophée fédéral et Challenge loisir. Le championnat de France U20 relève de la CIRJ nationale. Pour une autre compétition, vérifie la commission compétente à l’article 2 du règlement CIRJ.',
+ 'Joins en PDF le rapport, la feuille de match lisible et les deux faces de la notification signée ou annotée en cas de refus. Indique ton téléphone et ton adresse mail.',
+ 'La déclaration dans Arbitrage CHAR ne transmet pas ce dossier à la CIRJ. Laisse la liasse au club et photographie le premier exemplaire bleu lisible.'
+ ],'cirj.zonene@ffhg.eu','Rapport d’incident – [catégorie] – [date] – [rencontre]','Je vous transmets le dossier de la rencontre [équipes, catégorie, lieu, date et heure].\nPièces à joindre en PDF : rapport, feuille de match, notification recto verso.\nTéléphone : [à compléter]\nCourriel : [à compléter]',[['report','Rapport vierge Word'],['cirj','CIRJ · article 2']])
+ send('Équipe incomplète ou incident technique',['Pour une équipe incomplète ou un problème de glace, de surfaçage ou de patinoire, contacte la Zone Nord-Est. Si des faits disciplinaires se sont aussi produits, vérifie séparément le circuit CIRJ.',warning],'zone.nordest@ffhg.eu','Incident d’organisation – [date et rencontre]','Rencontre : [catégorie, équipes, lieu et heure]\nFaits constatés : [chronologie]\nMesures prises : [à compléter]\nMes coordonnées : [téléphone et courriel]',[['report','Modèle de rapport']])
+ send('Commander des imprimés de notification',['Demande à ton club de solliciter Maud Silliard pour les formulaires des arbitres club.',warning],'m.silliard@ffhg.eu','CHAR Rouen – Imprimés de notification','Pourriez-vous nous indiquer comment obtenir les imprimés de notification en vigueur pour les arbitres club du CHAR de Rouen ?')
+ card('Notification et rédaction du rapport',['Exemple de rapport obligatoire : contestation de la composition d’équipe (RAS, p. 10). Pour une pénalité, contrôle la règle, son alinéa et les adaptations de la compétition.',
+ 'En fin de rencontre, indique brièvement le motif sur l’imprimé en vigueur. Remets-le au représentant du club inscrit au bordereau et demande sa signature. En cas de refus, indique-le sur le formulaire et transmets la copie même sans signature.',
+ 'Consigne les faits dans l’ordre : période, heure de jeu, lieu, n° des joueurs, action observée, propos exacts, décision et suite. Vérifie la cohérence avec la feuille de match.',
+ 'Consulte les annexes de la lettre de décembre 2026 et vérifie leur validité avant usage.'],[['notice','Notification · annexe 2'],['report','Rapport 2026-2027'],['ras','Règlement des activités sportives']])
+ card('Durées et formats de jeu',['U9 · tournoi sur espace réduit. Suis les rotations du planning. Les 72 à 90 min concernent le temps total par équipe sur le tournoi.',
+ 'U11 et U13 · match pleine glace, 2 × 27 min de jeu effectif. Pause de 3 min maximum. En tournoi sur espace réduit, vérifie le planning spécifique.',
+ 'U15, U18 et U20 · championnat de France 5 contre 5, 3 × 20 min.',
+ '3 contre 3 · format du cahier U15, U18, U20 et seniors féminines, 15 min en principe à temps continu. Vérifie les exceptions de la page 4.'],[['young','Jeunes · pages 6 à 10'],['five','5 contre 5'],['three','3 contre 3'],['fair','FairPlay’Zir']])
+ card('Infractions · codes et pénalités',['Repères de la table FFHG 2025 à contrôler avant usage avec les textes actuels.',
+ 'PRO · projection contre la bande (41)  /  INC · charge incorrecte (42)  /  DOS · charge dans le dos (43)',
+ 'COU · coup de coude (45)  /  CTC · contact tête ou cou (48)  /  DUR · dureté (51)',
+ 'RET · retenir (54)  /  ACC · accrocher (55)  /  OBS · obstruction (56)  /  TRE · faire trébucher (57)',
+ 'CRO · charge avec la crosse (59)  /  HAU · crosse haute (60)  /  CIN · cinglage (61)  /  SUR · surnombre (74)',
+ 'Le code seul ne détermine pas la sanction.'],[['codes','Tableau des codes · annexe 4'],['minor','IIHF · mineures'],['misconduct','IIHF · inconduite de partie']])
+ card('Chronomètre et banc des pénalités',['Annonce à la table l’équipe, le numéro du joueur, la faute et la durée. Vérifie avec le chronométreur le début, le terme et les conditions de retour du joueur.',
+ 'Pleine glace · mineure U11 de 1 min reportée à la présence suivante, immédiate dans les 3 dernières minutes. U13 de 2 min immédiate. Pour les autres sanctions, consulte la page 10.'],[['young','Adaptations U11 et U13'],['chrono','Conversion des temps'],['fr','Règles IIHF']])
+ card('Tir de pénalité · règle 24',['Annonce le motif et fais annoncer le tireur. Place le palet au centre. Donne le départ au sifflet. Contrôle le mouvement du palet vers la ligne de but. Pas de deuxième tir. Vérifie les cas particuliers de déviation à la règle 24.2.'],[['shot','Procédure et exceptions · p. 68']])
+ card('Gestuelle illustrée',['Consulte les dessins et les explications de l’annexe I. Le surnombre est notamment signalé par six doigts devant la poitrine.'],[['signals','Planches illustrées IIHF · p. 235']])
+ card('Avant et après la rencontre',['Avant · confirme la catégorie, le format, la durée, la présence du binôme et de la table. Vérifie les compositions et repère les accès des secours.',
+ 'Après · contrôle score, temps, pénalités et signatures. Pour le CHAR, hors plateau, photographie la feuille de match et les deux rosters. Un seul arbitre transmet les photos et le binôme confirme sa participation.',
+ 'En cas d’incident, traite la notification et le rapport séparément.'],[['roster','Bordereau vierge'],['tools','Outils de la table'],['ras','Règlement sportif']])
+ card('Blessure grave · urgence',['En cas de blessure manifestement grave, arrête immédiatement le jeu. Sécurise la zone, fais intervenir les secours prévus sur place et applique le protocole de la patinoire.',
+ 'En France, appelle le 15 ou le 112 en urgence. Donne la patinoire, l’adresse, l’accès et la situation observée. Suis les instructions des secours.'],[['fr','IIHF · règle 8, p. 33']])
+ find.oninput=()=>{for(const box of area.children){box.hidden=!fold(box.textContent).includes(fold(find.value.trim()));box.open=!!find.value&&!box.hidden}}
+ dlg.showModal();dlg.scrollTop=0
+}
+
+function controls45(p,m,opened=async()=>{}){
+ if(m.path||/\.((pdf|docx?|pptx?|jpe?g|png|webp))($|[?#])/i.test(m.url||'')){
+ button(p,'Consulter',()=>view45(m,opened),'')
+ button(p,'Télécharger',()=>view45(m,opened,true))
+ }
+ if(m.url?.startsWith('https://')){
+ const a=html(p,'a',m.path||/\.(pdf|docx?)([?#]|$)/i.test(m.url)?'Source ↗':'Consulter le site ↗')
+ a.href=m.url;a.rel='noopener noreferrer';a.target='_blank';a.onclick=()=>run(opened)
+ }
+}
+async function text45(blob,p){
+ const buf=await blob.arrayBuffer(),v=new DataView(buf),u=i=>v.getUint16(i,true),l=i=>v.getUint32(i,true)
+ let end=buf.byteLength-22
+ while(end>=0&&end>buf.byteLength-65558&&l(end)!==0x06054b50)end--
+ if(end<0||l(end)!==0x06054b50)throw Error()
+ let i=l(end+16),size=0,files=[]
+ for(let k=0;k<u(end+10);k++){
+ if(l(i)!==0x02014b50)throw Error()
+ const n=new TextDecoder().decode(buf.slice(i+46,i+46+u(i+28)))
+ if(/^(word\/document|ppt\/slides\/slide\d+)\.xml$/.test(n)){
+ const h=l(i+42),j=h+30+u(h+26)+u(h+28)
+ files.push([Number(n.match(/\d+/)?.[0]||0),blob.slice(j,j+l(i+20)),u(i+10)])
+ }
+ i+=46+u(i+28)+u(i+30)+u(i+32)
+ }
+ const out=document.createElement('article')
+ for(const [num,file,method] of files.sort((a,b)=>a[0]-b[0])){
+ let stream=file.stream()
+ if(method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'))
+ const reader=stream.getReader(),chunks=[]
+ for(;;){const {done,value}=await reader.read();if(done)break
+ if((size+=value.length)>12000000){reader.cancel();throw Error()}chunks.push(value)}
+ const xml=await new Blob(chunks).text()
+ if(/<!DOCTYPE/i.test(xml))throw Error()
+ const d=new DOMParser().parseFromString(xml,'application/xml')
+ if(num)html(out,'h3','Diapositive '+num)
+ for(const line of d.getElementsByTagNameNS('*','p')){
+ const s=Array.from(line.getElementsByTagNameNS('*','t'),e=>e.textContent).join('')
+ if(s.trim())html(out,'p',esc(s))
+ }
+ }
+ if(!out.textContent)throw Error()
+ p.append(out)
+}
+let current45
+async function view45(m,opened=async()=>{},save=false){
+ const dlg=$('reader45'),state={},base=new URL('./lecteur/',location.href).href
+ if(dlg.open)return
+ current45=state
+ dlg.replaceChildren()
+ const head=html(dlg,'header',''),title=html(head,'b',esc(m.title||m.filename||'Document'))
+ const close=button(head,'Fermer',()=>dlg.close())
+ const actions=html(dlg,'div',''),status=html(dlg,'small','Ouverture en cours…'),area=html(dlg,'section','')
+ status.setAttribute('role','status')
+ let job,blob,url,render,observer,marked=false
+ const live=()=>current45===state&&dlg.open
+ const mark=()=>{if(!marked&&live()){marked=true;opened().catch(()=>{if(live())status.textContent='Lecture non enregistrée. Vérifie ta connexion.'})}}
+ const clean=()=>{if(current45===state&&dlg.open)return;dlg.removeEventListener('close',clean);observer?.disconnect();render?.cancel();job?.destroy();if(url)URL.revokeObjectURL(url);if(current45===state){current45=null;dlg.replaceChildren()}}
+ dlg.addEventListener('close',clean)
+ dlg.showModal();close.focus()
+ const ext=(m.path||m.url||'').split(/[?#]/)[0].split('.').pop().toLowerCase()
+ const name=m.filename||(m.url?m.url.split(/[?#]/)[0].split('/').pop():m.path)
+ try{
+ if(m.path){
+ const r=await api.storage.from('char-formation').download(m.path)
+ if(r.error)throw r.error
+ blob=r.data
+ }else if(m.url?.startsWith('https://')){
+ try{
+ const res=await fetch(m.url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)})
+ if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error()
+ blob=await res.blob()
+ }catch(e){
+ if(!live()||!m.key44)throw e
+ const r=await api.functions.invoke('lecture-docs',{body:{key:m.key44,role}})
+ if(r.error)throw r.error
+ blob=r.data
+ }
+ }
+ if(!live())return
+ if(!(blob instanceof Blob)||!blob.size)throw Error()
+ if(ext==='pdf'&&!(await blob.slice(0,1024).text()).includes('%PDF-')){blob=null;throw Error()}
+ if(!live())return
+ const get=()=>{download(blob,name);mark()}
+ button(actions,'Télécharger',get,'')
+ if(save){get();dlg.close();return}
+ status.textContent=''
+ if(['png','jpg','jpeg','webp'].includes(ext)){
+ const img=new Image();url=URL.createObjectURL(blob);img.src=url;img.alt=title.textContent;await img.decode();area.append(img);mark();return
+ }
+ if(['docx','pptx'].includes(ext)){
+ status.textContent='Aperçu du texte uniquement. Télécharge l’original pour les illustrations et la mise en page.'
+ await text45(blob,area);mark();return
+ }
+ if(ext!=='pdf')throw Error()
+ const lib=await import('./lecteur/pdf.min.mjs')
+ lib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs'
+ const data=new Uint8Array(await blob.arrayBuffer())
+ if(!live())return
+ job=lib.getDocument({data,isEvalSupported:false,standardFontDataUrl:base+'standard_fonts/',wasmUrl:base+'wasm/',cMapUrl:base+'cmaps/',cMapPacked:true})
+ const pdf=await job.promise
+ if(!live())return
+ let n=Math.max(1,Math.min(pdf.numPages,Number(m.url?.match(/#page=(\d+)/)?.[1])||1)),zoom=1,seq=0
+ const bar=html(dlg,'footer','')
+ const prev=button(bar,'‹',()=>paint(n-1));prev.ariaLabel='Page précédente'
+ const input=html(bar,'input','');input.type='number';input.min=1;input.max=pdf.numPages;input.ariaLabel='Page'
+ input.onchange=()=>paint(Number(input.value));input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
+ html(bar,'span','/ '+pdf.numPages)
+ const next=button(bar,'›',()=>paint(n+1));next.ariaLabel='Page suivante'
+ const minus=button(bar,'−',()=>paint(n,zoom-.5)),plus=button(bar,'+',()=>paint(n,zoom+.5))
+ minus.ariaLabel='Réduire';plus.ariaLabel='Agrandir'
+ async function paint(k,z=zoom){
+ const id=++seq
+ n=Math.min(pdf.numPages,Math.max(1,Math.round(k)||1));zoom=Math.min(4,Math.max(1,z))
+ input.value=n;prev.disabled=n===1;next.disabled=n===pdf.numPages;minus.disabled=zoom===1;plus.disabled=zoom===4
+ render?.cancel();status.textContent='Page '+n+' · '+Math.round(zoom*100)+' %'
+ try{
+ const page=await pdf.getPage(n)
+ if(!live()||id!==seq)return
+ const v=page.getViewport({scale:1}),width=Math.max(160,area.clientWidth-16)*zoom
+ const scale=Math.min(width/v.width*Math.min(2,devicePixelRatio||1),4096/Math.max(v.width,v.height),Math.sqrt(6500000/(v.width*v.height)))
+ const viewport=page.getViewport({scale}),canvas=document.createElement('canvas')
+ canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.width=width+'px'
+ render=page.render({canvasContext:canvas.getContext('2d'),viewport})
+ await render.promise
+ if(!live()||id!==seq)return
+ area.replaceChildren(canvas);area.scrollTo(0,0);mark()
+ }catch(e){if(live()&&id===seq){area.replaceChildren();status.textContent='Page illisible. Télécharge le document original.'}}
+ }
+ let w=area.clientWidth
+ observer=new ResizeObserver(()=>{if(w!==area.clientWidth){w=area.clientWidth;paint(n)}});observer.observe(area)
+ await paint(n)
+ }catch(e){
+ if(!live())return
+ status.textContent=blob?'Aperçu indisponible pour ce fichier. Télécharge l’original.':'Document inaccessible. Vérifie ta connexion et tes droits.'
+ if(m.url?.startsWith('https://')){
+ const a=html(actions,'a','Ouvrir la source ↗');a.href=m.url;a.target='_blank';a.rel='noopener noreferrer';a.onclick=mark
+ if(!blob)status.textContent='La source externe ne répond pas ou bloque la lecture intégrée. Ouvre la source pour lire ou enregistrer le fichier.'
+ }
+ }
+}
